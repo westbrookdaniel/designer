@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>designer</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="viewport">
+    <div id="world"></div>
+  </div>
+
+  <header id="toolbar">
+    <span id="logo">designer</span>
+    <button id="btn-add-board" title="New artboard">+ Board</button>
+    <button id="btn-add-note" title="New sticky note">+ Note</button>
+    <span class="spacer"></span>
+    <button id="btn-undo" title="Undo (⌘Z)">Undo</button>
+    <button id="btn-redo" title="Redo (⇧⌘Z)">Redo</button>
+    <span class="spacer"></span>
+    <button id="btn-zoom-out">−</button>
+    <span id="zoom-label">100%</span>
+    <button id="btn-zoom-in">+</button>
+    <button id="btn-fit" title="Fit to view">Fit</button>
+  </header>
+
+  <aside id="layers"></aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>
