@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run src/cli.ts serve --open"
+    "dev": "bun run src/cli.ts serve --open",
+    "build": "bun build --compile src/cli.ts --outfile designer"
   },
   "devDependencies": {
     "bun-types": "^1.4.0"
-  }
+  },
+  "license": "MIT",
+  "description": "Figma-like infinite canvases of iframed HTML artboards + sticky notes, served locally by Bun"
 }

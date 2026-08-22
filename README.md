@@ -1,41 +1,77 @@
 # designer
 
-Figma-like infinite canvas of iframed HTML artboards + sticky notes, served locally by Bun. The filesystem is the API: agents edit `design.json` and `boards/*.html` directly — no tool protocol needed.
+Figma-like infinite canvases of iframed HTML artboards + sticky notes, served locally by Bun. The filesystem is the API: agents edit `design.json` and board HTML directly — no tool protocol needed.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/westbrookdaniel/designer/main/install.sh | bash
+```
+
+Clones to `~/.designer`, compiles a standalone binary, and adds it to your PATH.
+Requires [bun](https://bun.sh).
 
 ## Run
 
 ```sh
-bun run dev          # serves cwd at http://localhost:4517 (scaffolds a sample project if empty)
+designer serve --open   # serves cwd at http://localhost:4517
+designer upgrade        # pull latest + rebuild (~/.designer)
 ```
 
-Open the URL in a browser (or let `--open` do it).
+From source instead: `bun run dev`.
 
 ## Layout
 
 ```
-design.json      # boards (id/name/file/x/y/w/h) + notes (x/y/text/color)
-boards/
-  hero.html      # one self-contained HTML file per artboard
-  pricing.html
+registry.json              # canvas registry: id/name/color/pinned/archived/order
+canvases/
+  main/
+    design.json            # boards (x/y/w/h) + notes for this canvas
+    boards/
+      hero.html            # one self-contained HTML file per artboard
+  pricing/
+    ...
 ```
+
+Legacy single-canvas projects (`design.json` + `boards/` at root) are migrated automatically.
+
+## App
+
+- **Editor**: pan (scroll / space-drag / hand tool), zoom (⌘-scroll), drag boards by their title bar, dbl-click empty canvas for a sticky note, Backspace deletes selection, ⌘Z / ⇧⌘Z undo-redo. Wheel events over artboards are forwarded so navigation works everywhere.
+- **My Designs** (top-left): grid of canvases — thumbnails, inline rename, pin to top, duplicate, drag to reorder, archive.
+- **Archive**: restore, delete forever, empty archive. Archived canvases are kept until deleted.
+- **⌘K**: command palette — search canvases, new canvas (⇧⌘N), open archive (⇧⇧A... ⇧⌘A).
 
 ## CLI
 
 ```sh
-bun cli.ts serve [--open] [--port N]
-bun cli.ts new "Pricing" --w 1200 --h 800
-bun cli.ts note "make CTA bigger" --x 1600 --y 40
-bun cli.ts list        # boards + notes summary
-bun cli.ts state       # full design.json
+designer serve [--open] [--port N]
+designer canvases                       # list canvases
+designer new "Pricing" --w 1200 --h 800 # create an artboard
+designer note "make CTA bigger"         # leave a sticky note
+designer list                           # boards + notes summary
+designer state                          # full design.json of target canvas
 ```
 
-All commands operate on `./` (the dir containing `design.json`).
+All file commands accept `-c <canvas-id-or-name>` (default: first non-archived canvas). Run from the project directory.
 
-## Canvas
+`designer help` prints the full agent-oriented guide.
 
-- **Pan**: scroll / space+drag / middle-drag · **Zoom**: ⌘/ctrl+scroll, or toolbar
-- **Move a board**: drag its title bar · **Sticky note**: dbl-click empty canvas, drag to place, dbl-click to edit text
-- **Delete**: select board/note, press Backspace
-- Editing a board file hot-reloads it; moving things writes back to `design.json`
+## API
 
-Click any element inside an artboard: a highlight is drawn and the inspector bar shows the CSS selector path + text — this same info is what makes selection shareable with agents later.
+| Route | Description |
+| --- | --- |
+| `GET /api/registry` | canvases + per-canvas board summaries |
+| `POST /api/canvases` | `{name}` → create |
+| `PATCH /api/canvas/:id` | `{name?, pinned?, archived?, order?}` |
+| `DELETE /api/canvas/:id` | delete forever |
+| `POST /api/canvas/:id/duplicate` | copy canvas + boards |
+| `POST /api/canvas/x/empty-archive` | permanently delete all archived |
+| `GET/PUT /api/design?canvas=` | design doc read/write |
+| `POST /api/board?canvas=` | `{name,w,h}` → create artboard |
+| `GET /boards/:file?canvas=` | serve board html (wheel-forwarding injected) |
+| `GET /api/events` | SSE: `design`, `board`, `registry` events |
+
+## License
+
+MIT
