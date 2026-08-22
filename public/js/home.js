@@ -1,8 +1,13 @@
 // My Designs home grid: canvas cards, pin/rename/reorder/archive.
 
 import { S, $, el, icons, timeAgo } from "./util.js";
-import { api, jsonOpts, sortedCanvases, patchCanvas } from "./data.js";
+import { api, jsonOpts, sortedCanvases, patchCanvas, createCanvas } from "./data.js";
 import { openCtxMenu } from "./ctxmenu.js";
+
+$("#btn-new-canvas").addEventListener("click", async () => {
+  const name = prompt("Canvas name:", "Untitled");
+  if (name) await createAndRefresh(name);
+});
 
 export async function renderGrid() {
   const grid = $("#canvas-grid");
@@ -26,7 +31,6 @@ export async function renderGrid() {
 }
 
 async function createAndRefresh(name) {
-  const { createCanvas } = await import("./data.js");
   await createCanvas(name);
   renderGrid();
 }

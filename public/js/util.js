@@ -18,6 +18,8 @@ export const S = {
   dragSrcId: null,
 };
 
+export const SESSION = crypto.randomUUID();
+
 export const $ = (s) => document.querySelector(s);
 
 export const el = (tag, cls, text) => {

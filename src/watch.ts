@@ -6,20 +6,23 @@ import { watch } from "node:fs";
 import { join } from "node:path";
 import { changedExternally, projectRoot, registryFile } from "./store";
 
-export type WatchEvent =
-  | { type: "design"; canvas: string }
-  | { type: "board"; canvas: string; file: string }
-  | { type: "registry" };
+export type WatchEvent = {
+  type: "design" | "board" | "registry";
+  canvas?: string;
+  file?: string;
+  /** set by mutation handlers so clients can ignore their own echo */
+  origin?: string;
+};
 
 export function startWatcher(emit: (e: WatchEvent) => void): void {
   try {
     const root = projectRoot();
-    const pending = new Map<string, number>(); // path -> mtimeMs at last seen change
+    const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     watch(root, { recursive: true }, (_e, filename) => {
-      if (!filename) return;
-      pending.set(filename, Date.now());
+      if (!filename) return; // unnamed events can't be mapped to a path
+      pending.add(filename);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => flush(pending, emit), 120);
     });
@@ -28,31 +31,33 @@ export function startWatcher(emit: (e: WatchEvent) => void): void {
   }
 }
 
-function flush(
-  pending: Map<string, number>,
-  emit: (e: WatchEvent) => void
-): void {
+function flush(pending: Set<string>, emit: (e: WatchEvent) => void): void {
   const events = new Map<string, WatchEvent>();
 
-  for (const path of pending.keys()) {
-    // registry.json is written as part of design saves too; a single registry
-    // event covers it for clients.
-    if (path === "registry.json" || path.endsWith(".tmp-" + process.pid)) {
-      events.set("registry", { type: "registry" });
+  for (const path of pending) {
+    // atomic writes flash tmp files past the watcher — never events
+    if (path.includes(".tmp-")) continue;
+
+    if (path === "registry.json") {
+      if (changedExternally(registryFile())) {
+        events.set("registry", { type: "registry" });
+      }
       continue;
     }
+
+    // paths look like canvases/<id>/boards/<file>.html or canvases/<id>/design.json
     const m = path.match(/^canvases\/([^\/]+)\/(.+)$/);
     if (!m) continue;
     const [, canvasId, rest] = m;
 
     const abs = join(projectRoot(), path);
-    if (!changedExternally(abs)) continue;
+    if (!changedExternally(abs)) continue; // our own write
 
     if (rest === "design.json") {
       events.set(`design:${canvasId}`, { type: "design", canvas: canvasId });
     } else if (rest.startsWith("boards/")) {
       const file = rest.slice("boards/".length);
-      events.set(`board:${canvasId}:${file}`, { type: "board", canvas: canvasId, file });
+      if (file) events.set(`board:${canvasId}:${file}`, { type: "board", canvas: canvasId, file });
     }
   }
 

@@ -5,7 +5,7 @@ import { fetchRegistry, pickDefaultCanvas } from "./data.js";
 import { renderEditor, loadDoc } from "./editor.js";
 import { renderGrid } from "./home.js";
 import { renderArchive } from "./archive.js";
-import { syncPaletteView, togglePalette } from "./palette.js";
+import { togglePalette } from "./palette.js";
 import { closeCtxMenu } from "./ctxmenu.js";
 
 const bar = $("#bar");
@@ -13,7 +13,6 @@ const layersEl = $("#layers");
 
 export function setView(v) {
   S.view = v;
-  syncPaletteView(v);
   $("#home-view").hidden = v !== "home";
   $("#archive-view").hidden = v !== "archive";
   bar.style.display = v === "editor" ? "" : "none";

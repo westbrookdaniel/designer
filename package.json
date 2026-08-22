@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run src/cli.ts serve --open",
+    "prebuild": "bun scripts/gen-assets.ts",
     "build": "bun build --compile src/cli.ts --outfile designer"
   },
   "devDependencies": {

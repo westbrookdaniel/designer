@@ -33,10 +33,11 @@ bun run build
 case ":$PATH:" in
   *":$DIR:"*) ;;
   *)
-    RC="$HOME/.zshrc"
-    [ -n "${ZSH_VERSION:-}" ] || RC="$HOME/.zshrc"
-    echo "\n# designer" >>"$RC"
-    echo "export PATH=\"$DIR:\$PATH\"" >>"$RC"
+    case "${SHELL:-}" in
+      *bash*) RC="$HOME/.bashrc" ;;
+      *)      RC="$HOME/.zshrc" ;;
+    esac
+    printf '\n# designer\nexport PATH="%s:$PATH"\n' "$DIR" >>"$RC"
     echo "→ added $DIR to PATH in $RC (open a new shell or: source $RC)"
     ;;
 esac

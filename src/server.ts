@@ -1,15 +1,43 @@
-import { mkdirSync } from "node:fs";
-import { canvasesDir, loadDesign, readBoard, boardExists, setProjectRoot, saveDesign } from "./store";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join, extname } from "node:path";
+import {
+  canvasesDir,
+  loadDesign,
+  readBoard,
+  boardExists,
+  setProjectRoot,
+  replaceDesign,
+} from "./store";
 import * as canvases from "./canvases";
 import { scaffoldIfMissing } from "./scaffold";
 import { startWatcher, type WatchEvent } from "./watch";
-import { ASSETS } from "./assets.gen";
-import { isValidDesignBody } from "./schema";
+import { ASSETS, DISK_PUBLIC_DIR } from "./assets.gen";
+import { isValidDesignBody, normalizeDesign } from "./schema";
 
 const DEFAULT_PORT = 4517;
 
 // ---- SSE ----
 const sseClients = new Set<ReadableStreamDefaultController>();
+
+const ORIGIN_HEADER = "x-designer-origin";
+
+function requestOrigin(req: Request): string | undefined {
+  return req.headers.get(ORIGIN_HEADER) ?? undefined;
+}
+
+/** Local tool: reject cross-origin browser mutations (CSRF). Non-browser
+ *  clients (agents, curl) send no Origin header and are unaffected. */
+function csrfBlocked(req: Request): boolean {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return false;
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    return !["localhost", "127.0.0.1"].includes(u.hostname);
+  } catch {
+    return true;
+  }
+}
 
 function broadcast(event: WatchEvent): void {
   const payload = `data: ${JSON.stringify(event)}\n\n`;
@@ -148,7 +176,8 @@ const routes: Route[] = [
   }],
 
   ["DELETE", /^\/api\/canvas\/([^\/]+)$/, async ({ params }) => {
-    await canvases.deleteCanvasForever(params[0]);
+    const deleted = await canvases.deleteCanvasForever(params[0]);
+    if (!deleted) return err(404, "no such canvas");
     return json({ ok: true });
   }],
 
@@ -174,8 +203,8 @@ const routes: Route[] = [
     if (!id) return err(400, "explicit ?canvas= required");
     const b = await body(req);
     if (!isValidDesignBody(b)) return err(400, "invalid design doc");
-    await saveDesign(id, b);
-    broadcast({ type: "design", canvas: id });
+    await replaceDesign(id, normalizeDesign(b));
+    broadcast({ type: "design", canvas: id, origin: requestOrigin(req) });
     return json({ ok: true });
   }],
 
@@ -183,7 +212,13 @@ const routes: Route[] = [
     const id = requireCanvas(url);
     if (!id) return err(400, "explicit ?canvas= required");
     const b = await body(req);
-    const board = await canvases.upsertBoard(id, String(b?.name || ""), Number(b?.w), Number(b?.h));
+    const board = await canvases.upsertBoard(
+      id,
+      String(b?.name || ""),
+      Number(b?.w),
+      Number(b?.h),
+      requestOrigin(req)
+    );
     return json({ ok: true, file: board?.file });
   }],
 
@@ -199,6 +234,7 @@ const routes: Route[] = [
 async function handle(req: Request): Promise<Response> {
   const url = new URL(req.url);
   try {
+    if (csrfBlocked(req)) return err(403, "cross-origin requests not allowed");
     for (const [method, pattern, handler] of routes) {
       if (req.method !== method) continue;
       const m = url.pathname.match(pattern);
@@ -220,9 +256,8 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
   mkdirSyncCanvases();
 
   canvases.setEvents({
-    registryChanged: () => broadcast({ type: "registry" }),
-    designChanged: (id) => broadcast({ type: "design", canvas: id }),
-    boardChanged: (id, file) => broadcast({ type: "board", canvas: id, file }),
+    registryChanged: (origin) => broadcast({ type: "registry", origin }),
+    designChanged: (id, origin) => broadcast({ type: "design", canvas: id, origin }),
   });
   startWatcher(broadcast);
 

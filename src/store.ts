@@ -45,6 +45,11 @@ export function enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
   return next;
 }
 
+/** Alias with intent: wrap a whole multi-step mutation so no other writer
+ *  interleaves. Domain ops must use ONE runExclusive at their top level —
+ *  never enqueue inside enqueue (deadlock). */
+export const runExclusive = enqueue;
+
 // ---- atomic io + hash bookkeeping ----
 const writtenHashes = new Map<string, string>();
 
@@ -119,8 +124,10 @@ export async function saveDesign(canvasId: string, doc: DesignDoc): Promise<void
   });
 }
 
-/** Serialized design mutation. fn receives a fresh doc; its return is saved.
- *  Also bumps the canvas updatedAt in the registry within the same lock. */
+/** Serialized design mutation. fn mutates the fresh doc IN PLACE — return
+ *  values are ignored for persistence (use replaceDesign for wholesale
+ *  swaps). Also bumps the canvas updatedAt in the registry within the same
+ *  lock. */
 export async function mutateDesign<T>(
   canvasId: string,
   fn: (doc: DesignDoc) => T | Promise<T>
@@ -129,14 +136,26 @@ export async function mutateDesign<T>(
     const doc = loadDesign(canvasId);
     const result = await fn(doc);
     atomicWrite(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
-    const reg = loadRegistry();
-    const meta = reg.canvases.find((c) => c.id === canvasId);
-    if (meta) {
-      meta.updatedAt = Date.now();
-      saveRegistryRaw(reg);
-    }
+    bumpUpdatedAt(canvasId);
     return result;
   });
+}
+
+/** Wholesale-replace a canvas's design doc (serialized + bumps updatedAt). */
+export async function replaceDesign(canvasId: string, doc: DesignDoc): Promise<void> {
+  return enqueue(() => {
+    atomicWrite(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
+    bumpUpdatedAt(canvasId);
+  });
+}
+
+function bumpUpdatedAt(canvasId: string): void {
+  const reg = loadRegistry();
+  const meta = reg.canvases.find((c) => c.id === canvasId);
+  if (meta) {
+    meta.updatedAt = Date.now();
+    saveRegistryRaw(reg);
+  }
 }
 
 // ---- board files ----

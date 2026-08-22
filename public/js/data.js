@@ -1,6 +1,6 @@
 // API client + registry-derived helpers.
 
-import { S } from "./util.js";
+import { S, SESSION } from "./util.js";
 
 export async function api(path, opts = {}) {
   const res = await fetch(path, opts);
@@ -10,7 +10,7 @@ export async function api(path, opts = {}) {
 
 export const jsonOpts = (method, body) => ({
   method,
-  headers: { "content-type": "application/json" },
+  headers: { "content-type": "application/json", "x-designer-origin": SESSION },
   body: JSON.stringify(body),
 });
 

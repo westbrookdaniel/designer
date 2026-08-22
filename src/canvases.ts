@@ -1,31 +1,28 @@
-// Canvas domain operations. Each op runs inside the store's mutation queue,
-// emits its own events via a callback, and returns plain data for HTTP handlers.
+// Canvas domain operations. Every multi-step mutation runs inside ONE
+// runExclusive lock (no nested enqueueing), then emits origin-tagged events.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   canvasDir,
-  deleteCanvasDir,
-  designFile,
   loadRegistry,
   loadDesign,
-  mutateDesign,
-  mutateRegistry,
+  runExclusive,
+  saveRegistryRaw,
   saveDesign,
   writeBoardFile,
+  mutateDesign,
 } from "./store";
 import { CANVAS_COLORS, normalizeDesign, slug, uid, type Board, type CanvasMeta, type DesignDoc } from "./schema";
 
 export interface Events {
-  registryChanged(): void;
-  designChanged(canvasId: string): void;
-  boardChanged(canvasId: string, file: string): void;
+  registryChanged(origin?: string): void;
+  designChanged(canvasId: string, origin?: string): void;
 }
 
 let events: Events = {
   registryChanged() {},
   designChanged() {},
-  boardChanged() {},
 };
 
 export function setEvents(e: Events): void {
@@ -45,7 +42,6 @@ export function getRegistryWithSummaries() {
   });
 }
 
-/** Explicit canvas id required; returns null when unknown. */
 export function canvasExists(id: string): boolean {
   return loadRegistry().canvases.some((c) => c.id === id);
 }
@@ -58,11 +54,12 @@ export function defaultCanvasId(): string | null {
 }
 
 // ---- mutations ----
-export async function createCanvas(name: string): Promise<CanvasMeta> {
-  const meta = await mutateRegistry((reg) => {
+export async function createCanvas(name: string, origin?: string): Promise<CanvasMeta> {
+  const meta = await runExclusive((): CanvasMeta => {
+    const reg = loadRegistry();
     let id = slug(name);
     while (existsSync(canvasDir(id))) id = `${slug(name)}-${Math.random().toString(36).slice(2, 6)}`;
-    mkdirSync(boardsDir(id), { recursive: true });
+    mkdirSync(join(canvasDir(id), "boards"), { recursive: true });
     const m: CanvasMeta = {
       id,
       name,
@@ -74,21 +71,20 @@ export async function createCanvas(name: string): Promise<CanvasMeta> {
       updatedAt: Date.now(),
     };
     reg.canvases.push(m);
+    saveRegistryRaw(reg);
     return m;
   });
-  events.registryChanged();
+  events.registryChanged(origin);
   return meta;
-}
-
-function boardsDir(id: string): string {
-  return join(canvasDir(id), "boards");
 }
 
 export async function patchCanvas(
   id: string,
-  body: { name?: unknown; pinned?: unknown; archived?: unknown; order?: unknown }
+  body: { name?: unknown; pinned?: unknown; archived?: unknown; order?: unknown },
+  origin?: string
 ): Promise<CanvasMeta | null> {
-  const meta = await mutateRegistry((reg) => {
+  const meta = await runExclusive((): CanvasMeta | null => {
+    const reg = loadRegistry();
     const m = reg.canvases.find((c) => c.id === id);
     if (!m) return null;
     if (typeof body.name === "string" && body.name.trim()) m.name = body.name.trim().slice(0, 60);
@@ -104,48 +100,84 @@ export async function patchCanvas(
         if (c) c.order = i;
       });
     }
+    saveRegistryRaw(reg);
     return m;
   });
-  events.registryChanged();
+  events.registryChanged(origin);
   return meta;
 }
 
-export async function duplicateCanvas(id: string): Promise<CanvasMeta | null> {
-  const srcMeta = loadRegistry().canvases.find((c) => c.id === id);
-  if (!srcMeta) return null;
-  const srcDoc = loadDesign(id);
-  const copy = await createCanvas(`${srcMeta.name} copy`);
-  // copy board files into the new canvas dir
-  const srcBoards = boardsDir(id);
-  if (existsSync(srcBoards)) {
-    for (const f of readdirSync(srcBoards)) {
-      writeBoardFile(copy.id, f, readFileSync(join(srcBoards, f), "utf8"));
+export async function duplicateCanvas(id: string, origin?: string): Promise<CanvasMeta | null> {
+  const copy = await runExclusive((): CanvasMeta | null => {
+    const srcMeta = loadRegistry().canvases.find((c) => c.id === id);
+    if (!srcMeta) return null;
+
+    // allocate the copy in the same lock so no writer interleaves
+    const reg = loadRegistry();
+    let cid = slug(`${srcMeta.name} copy`);
+    while (existsSync(canvasDir(cid))) cid = `${slug(`${srcMeta.name} copy`)}-${Math.random().toString(36).slice(2, 6)}`;
+    mkdirSync(join(canvasDir(cid), "boards"), { recursive: true });
+    const meta: CanvasMeta = {
+      id: cid,
+      name: `${srcMeta.name} copy`,
+      color: CANVAS_COLORS[reg.canvases.filter((c) => !c.archived).length % CANVAS_COLORS.length],
+      pinned: false,
+      archived: false,
+      order: reg.canvases.length,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    reg.canvases.push(meta);
+    saveRegistryRaw(reg);
+
+    // copy board files + design doc while still locked
+    const srcBoards = join(canvasDir(id), "boards");
+    if (existsSync(srcBoards)) {
+      for (const f of readdirSync(srcBoards)) {
+        writeBoardFile(cid, f, readFileSync(join(srcBoards, f), "utf8"));
+      }
     }
-  }
-  const docCopy: DesignDoc = normalizeDesign(JSON.parse(JSON.stringify(srcDoc)));
-  for (const b of docCopy.boards) b.id = uid("board");
-  for (const n of docCopy.notes) n.id = uid("note");
-  await saveDesign(copy.id, docCopy);
-  events.registryChanged();
+    const docCopy: DesignDoc = normalizeDesign(JSON.parse(JSON.stringify(loadDesign(id))));
+    for (const b of docCopy.boards) b.id = uid("board");
+    for (const n of docCopy.notes) n.id = uid("note");
+    saveDesign(cid, docCopy);
+
+    return meta;
+  });
+  events.registryChanged(origin);
   return copy;
 }
 
-export async function deleteCanvasForever(id: string): Promise<void> {
-  await mutateRegistry((reg) => {
+/** Delete a canvas directory + its registry entry atomically.
+ *  Returns false when the canvas isn't registered (guards rm of stray dirs). */
+export async function deleteCanvasForever(id: string): Promise<boolean> {
+  const existed = await runExclusive(() => {
+    const reg = loadRegistry();
+    if (!reg.canvases.some((c) => c.id === id)) return false;
     reg.canvases = reg.canvases.filter((c) => c.id !== id);
+    saveRegistryRaw(reg);
+    const dir = canvasDir(id);
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    return true;
   });
-  await deleteCanvasDir(id);
-  events.registryChanged();
+  if (existed) events.registryChanged();
+  return existed;
 }
 
 export async function emptyArchive(): Promise<number> {
-  const doomed = loadRegistry().canvases.filter((c) => c.archived);
-  await mutateRegistry((reg) => {
+  const doomed = await runExclusive(() => {
+    const reg = loadRegistry();
+    const list = reg.canvases.filter((c) => c.archived);
     reg.canvases = reg.canvases.filter((c) => !c.archived);
+    saveRegistryRaw(reg);
+    for (const c of list) {
+      const dir = canvasDir(c.id);
+      if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    }
+    return list.length;
   });
-  for (const c of doomed) await deleteCanvasDir(c.id);
   events.registryChanged();
-  return doomed.length;
+  return doomed;
 }
 
 // ---- board ops ----
@@ -165,7 +197,8 @@ export async function upsertBoard(
   canvasId: string,
   name: string,
   w: number,
-  h: number
+  h: number,
+  origin?: string
 ): Promise<Board | null> {
   const clamp = (v: number, def: number) => Math.min(Math.max(Number(v) || def, 40), 8000);
   const width = clamp(w, 1440);
@@ -173,20 +206,20 @@ export async function upsertBoard(
   const cleanName = String(name || "Untitled").trim().slice(0, 60);
 
   const board = await mutateDesign(canvasId, (doc) => {
-    let b = doc.boards.find((x) => x.name === cleanName);
-    if (b) {
-      b.w = width;
-      b.h = height;
-    } else {
-      const file = nextBoardFile(doc, cleanName);
-      writeBoardFile(canvasId, file, BOARD_TEMPLATE(cleanName, file));
-      const maxY = doc.boards.reduce((m, x) => Math.max(m, x.y + x.h), 0);
-      b = { id: uid("board"), name: cleanName, file, x: 0, y: maxY + 120, w: width, h: height };
-      doc.boards.push(b);
-    }
-    return b;
+      let b = doc.boards.find((x) => x.name === cleanName);
+      if (b) {
+        b.w = width;
+        b.h = height;
+      } else {
+        const file = nextBoardFile(doc, cleanName);
+        writeBoardFile(canvasId, file, BOARD_TEMPLATE(cleanName, file));
+        const maxY = doc.boards.reduce((m, x) => Math.max(m, x.y + x.h), 0);
+        b = { id: uid("board"), name: cleanName, file, x: 0, y: maxY + 120, w: width, h: height };
+        doc.boards.push(b);
+      }
+      return b;
   });
-  events.designChanged(canvasId);
-  events.registryChanged();
+  events.designChanged(canvasId, origin);
+  events.registryChanged(origin);
   return board ?? null;
 }

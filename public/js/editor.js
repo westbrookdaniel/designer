@@ -371,7 +371,9 @@ export async function loadDoc(opts = {}) {
     applyTransform();
     return;
   }
-  S.doc = await api(`/api/design?canvas=${S.canvasId}`);
+  const fresh = await api(`/api/design?canvas=${S.canvasId}`);
+  if (opts.skipIfUnchanged && JSON.stringify(fresh) === JSON.stringify(S.doc)) return;
+  S.doc = fresh;
   if (opts.resetHistory) resetHistory();
   if (opts.keepViewport) {
     S.zoom = pz; S.panX = px; S.panY = py;

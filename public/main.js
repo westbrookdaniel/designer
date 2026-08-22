@@ -1,8 +1,8 @@
 // Entry point: boot, toolbar wiring, keyboard, SSE.
 
-import { S, $ } from "./js/util.js";
+import { S, $, SESSION } from "./js/util.js";
 import { api, fetchRegistry, pickDefaultCanvas } from "./js/data.js";
-import { loadDoc, undo, redo, updateChrome } from "./js/editor.js";
+import { loadDoc, undo, redo, updateChrome, fit, findSelected, pushUndo, save, renderEditor } from "./js/editor.js";
 import { setView } from "./js/router.js";
 import { togglePalette, isPaletteOpen } from "./js/palette.js";
 import { renderGrid } from "./js/home.js";
@@ -42,15 +42,12 @@ window.addEventListener("keydown", (e) => {
   if (!typing && S.view === "editor") {
     if (e.key === "v") document.querySelector('.tool[data-tool="select"]').click();
     if (e.key === "h") document.querySelector('.tool[data-tool="pan"]').click();
-    if (e.shiftKey && (e.key === "!" || e.key === "1")) {
-      import("./js/editor.js").then((m) => m.fit());
-    }
+    if (e.shiftKey && (e.key === "!" || e.key === "1")) fit();
     if (e.key === "Backspace" || e.key === "Delete") deleteSelected();
   }
 });
 
 async function deleteSelected() {
-  const { findSelected, pushUndo, save, renderEditor } = await import("./js/editor.js");
   const s = findSelected();
   if (!s) return;
   pushUndo();
@@ -86,20 +83,20 @@ es.onmessage = async (ev) => {
   } catch {
     return;
   }
-  const editor = await import("./js/editor.js");
-
   if (msg.type === "board" && msg.canvas === S.canvasId) {
     const board = S.doc.boards.find((b) => b.file === msg.file);
     if (!board) return;
     const frame = $("#world")?.querySelector(`.frame[data-id="${board.id}"]`);
     const iframe = frame?.querySelector("iframe");
     if (iframe) iframe.src = `/boards/${encodeURIComponent(msg.file)}?canvas=${S.canvasId}&v=${Date.now()}`;
-  } else if (msg.type === "design" && msg.canvas === S.canvasId) {
-    // change came from outside this client — history can't time-travel past it
-    await editor.loadDoc({ keepViewport: true, resetHistory: true });
+  } else if (msg.type === "design" && msg.canvas === S.canvasId && msg.origin !== SESSION) {
+    // change came from outside this client; unchanged content is skipped so
+    // echoes can't wipe undo history or rebuild iframes mid-edit
+    await loadDoc({ keepViewport: true, resetHistory: true, skipIfUnchanged: true });
   } else if (msg.type === "registry") {
     await fetchRegistry();
     updateChrome();
+    void 0;
     if (S.view === "home") renderGrid();
     if (S.view === "archive") renderArchive();
   }

@@ -1,7 +1,7 @@
 // ⌘K command palette: canvas search + actions.
 
 import { S, $, el, icons, timeAgo } from "./util.js";
-import { sortedCanvases, patchCanvas, createCanvas } from "./data.js";
+import { fetchRegistry, sortedCanvases, patchCanvas, createCanvas, pickDefaultCanvas } from "./data.js";
 import { openCanvas } from "./home.js";
 import { setView } from "./router.js";
 
@@ -95,14 +95,16 @@ paletteInput.addEventListener("keydown", async (e) => {
   }
 });
 
-function refreshAfterMutation() {
+async function refreshAfterMutation() {
+  await fetchRegistry();
+  // if the mutation hit the open canvas (archive/delete) fall back to a default
+  if (!S.canvasId || !sortedCanvases().some((c) => c.id === S.canvasId)) {
+    togglePalette(false);
+    openCanvas(pickDefaultCanvas());
+    return;
+  }
   togglePalette(false);
-  if (view_ !== "editor") setView(view_);
-}
-
-let view_ = "editor";
-export function syncPaletteView(v) {
-  view_ = v;
+  if (S.view !== "editor") setView(S.view);
 }
 
 function paletteActions(q) {

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -104,7 +104,6 @@ describe("api", () => {
   });
 
   test("archive + empty archive delete permanently", async () => {
-    await patch("/api/canvas/pricing-copy-does-not-exist", {});
     const created = await (await post("/api/canvases", { name: "Doomed" })).json();
     const id = created.canvas.id;
     await patch(`/api/canvas/${id}`, { archived: true });
@@ -120,6 +119,34 @@ describe("api", () => {
 
     const docRes = await j(`/api/design?canvas=${id}`);
     expect(docRes.status).toBe(200); // falls back to default canvas — fine for a read
+  });
+
+  test("DELETE only removes registered canvases (protects hand-made dirs)", async () => {
+    mkdirSync(join(process.cwd(), "canvases", "draft", "boards"), { recursive: true });
+    writeFileSync(join(process.cwd(), "canvases", "draft", "boards", "wip.html"), "<h1>wip</h1>");
+
+    expect((await j("/api/canvas/draft", { method: "DELETE" })).status).toBe(404);
+    expect(existsSync(join(process.cwd(), "canvases", "draft"))).toBe(true);
+
+    // registered canvases still delete cleanly
+    const c = await (await post("/api/canvases", { name: "Doomed Two" })).json();
+    expect((await j(`/api/canvas/${c.canvas.id}`, { method: "DELETE" })).status).toBe(200);
+  });
+
+  test("cross-origin mutations are rejected (CSRF), agents unaffected", async () => {
+    const evil = await j("/api/canvases", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: JSON.stringify({ name: "evil" }),
+    });
+    expect(evil.status).toBe(403);
+
+    const local = await j("/api/canvases", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:4517" },
+      body: JSON.stringify({ name: "local" }),
+    });
+    expect(local.status).toBe(200);
   });
 
   test("unknown routes return json errors", async () => {

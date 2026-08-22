@@ -8,19 +8,20 @@ setProjectRoot(process.cwd());
 
 const [, , cmd, ...rest] = process.argv;
 
+const VALUE_FLAGS = new Set(["w", "h", "x", "y", "c", "canvas", "port"]);
+
 function parseFlags(args: string[]): Record<string, string | boolean> {
   const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a.startsWith("-") && a !== "-") {
-      const key = a.replace(/^-+/, "");
-      const next = args[i + 1];
-      if (next && !next.startsWith("-")) {
-        flags[key] = next;
-        i++;
-      } else {
-        flags[key] = true;
-      }
+    if (!a.startsWith("-") || a === "-") continue;
+    const key = a.replace(/^-+/, "");
+    const next = args[i + 1];
+    if (VALUE_FLAGS.has(key) && next !== undefined && !next.startsWith("-")) {
+      flags[key] = next;
+      i++;
+    } else {
+      flags[key] = true;
     }
   }
   return flags;
