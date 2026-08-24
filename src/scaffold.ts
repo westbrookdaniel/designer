@@ -74,6 +74,9 @@ export function scaffoldIfMissing(): boolean {
   writeFileSync(registryFile(), JSON.stringify({ version: 1, canvases: [] }, null, 2) + "\n");
   const meta = createCanvasSync("Getting started");
   writeWelcomeBoard(meta.id);
+  const reg = loadRegistry();
+  reg.canvases.push(meta);
+  saveRegistryRaw(reg);
   console.log(`scaffolded sample canvas "${meta.name}" in ${process.cwd()}`);
   return true;
 }
@@ -92,8 +95,6 @@ function createCanvasSync(name: string) {
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
-  reg.canvases.push(meta);
-  saveRegistryRaw(reg);
   return meta;
 }
 

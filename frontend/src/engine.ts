@@ -1,6 +1,6 @@
-import { fetchDesign, saveDesign } from "./lib/api";
+import { ApiError, applyDesignOperations, fetchDesign, saveDesign } from "./lib/api";
 import { onServerEvent, type ServerEvent } from "./lib/sse";
-import type { Board, DesignDoc, Note } from "./lib/types";
+import type { Board, DesignDoc, DesignOperation, Note } from "./lib/types";
 
 export interface EngineSnapshot {
   zoom: number;
@@ -8,6 +8,8 @@ export interface EngineSnapshot {
   canUndo: boolean;
   canRedo: boolean;
   layers: Array<{ id: string; name: string; color: string; note: boolean }>;
+  saveState: "saved" | "saving" | "error";
+  saveError: string | null;
 }
 
 export interface EngineOptions {
@@ -26,6 +28,10 @@ interface WheelMessage {
   deltaY: number;
   mod: boolean;
 }
+
+type PendingMutation =
+  | { kind: "operations"; operations: DesignOperation[] }
+  | { kind: "replace"; design: DesignDoc; revision?: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -95,6 +101,13 @@ export class CanvasEngine {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private bootFitted = false;
+  private revision = "";
+  private pendingMutations: PendingMutation[] = [];
+  private saveInFlight = false;
+  private mutationGeneration = 0;
+  private loadGeneration = 0;
+  private saveState: EngineSnapshot["saveState"] = "saved";
+  private saveError: string | null = null;
 
   constructor(viewport: HTMLDivElement, options: EngineOptions) {
     this.viewport = viewport;
@@ -110,12 +123,21 @@ export class CanvasEngine {
   }
 
   async load(options: { keepViewport?: boolean; resetHistory?: boolean; skipIfUnchanged?: boolean } = {}): Promise<void> {
+    const generation = ++this.loadGeneration;
     const previousZoom = this.zoom;
     const previousPanX = this.panX;
     const previousPanY = this.panY;
     const fresh = await fetchDesign(this.canvasId);
-    if (options.skipIfUnchanged && cloneDoc(fresh) === cloneDoc(this.doc)) return;
-    this.doc = fresh;
+    if (generation !== this.loadGeneration || this.saveInFlight || this.pendingMutations.length) return;
+    if (options.skipIfUnchanged && cloneDoc(fresh.design) === cloneDoc(this.doc)) {
+      this.revision = fresh.revision;
+      return;
+    }
+    this.doc = fresh.design;
+    this.revision = fresh.revision;
+    this.pendingMutations.length = 0;
+    this.saveState = "saved";
+    this.saveError = null;
     if (options.resetHistory) this.resetHistory();
     this.selectedId = null;
     this.editingNoteId = null;
@@ -147,6 +169,8 @@ export class CanvasEngine {
         ...this.doc.boards.map((board) => ({ id: board.id, name: board.name, color: "#e2e8f0", note: false })),
         ...this.doc.notes.map((note) => ({ id: note.id, name: note.text.split("\n")[0].slice(0, 24) || "(empty)", color: note.color || "#fde047", note: true })),
       ],
+      saveState: this.saveState,
+      saveError: this.saveError,
     };
   }
 
@@ -165,7 +189,7 @@ export class CanvasEngine {
     this.selectedId = note.id;
     this.editingNoteId = note.id;
     this.render();
-    void this.save();
+    this.queueOperation({ type: "add-note", note });
   }
 
   undo(): void {
@@ -176,7 +200,7 @@ export class CanvasEngine {
     this.selectedId = null;
     this.editingNoteId = null;
     this.render();
-    void this.save();
+    this.queueReplacement();
   }
 
   redo(): void {
@@ -187,7 +211,7 @@ export class CanvasEngine {
     this.selectedId = null;
     this.editingNoteId = null;
     this.render();
-    void this.save();
+    this.queueReplacement();
   }
 
   deleteSelected(): void {
@@ -195,10 +219,11 @@ export class CanvasEngine {
     const hasSelection = this.doc.boards.some((board) => board.id === this.selectedId) || this.doc.notes.some((note) => note.id === this.selectedId);
     if (!hasSelection) return;
     this.pushUndo();
-    this.doc.boards = this.doc.boards.filter((board) => board.id !== this.selectedId);
-    this.doc.notes = this.doc.notes.filter((note) => note.id !== this.selectedId);
+    const id = this.selectedId;
+    this.doc.boards = this.doc.boards.filter((board) => board.id !== id);
+    this.doc.notes = this.doc.notes.filter((note) => note.id !== id);
     this.selectedId = null;
-    void this.save();
+    this.queueOperation({ type: "delete", id });
     this.render();
   }
 
@@ -298,7 +323,7 @@ export class CanvasEngine {
       this.selectedId = note.id;
       this.editingNoteId = note.id;
       this.render();
-      void this.save();
+      this.queueOperation({ type: "add-note", note });
     }, { signal });
 
     window.addEventListener("message", (event) => {
@@ -337,8 +362,24 @@ export class CanvasEngine {
 
   private handleServerEvent(event: ServerEvent): void {
     if (event.type === "registry") return;
+    if (event.type === "resync") {
+      if (this.pendingMutations.length || this.saveInFlight) {
+        this.saveState = "error";
+        this.saveError = "Canvas changed elsewhere. Reload to discard local changes.";
+        this.emitSnapshot();
+        return;
+      }
+      void this.load({ keepViewport: true, resetHistory: true, skipIfUnchanged: true });
+      return;
+    }
     if (event.canvas !== this.canvasId) return;
     if (event.type === "design") {
+      if (this.pendingMutations.length || this.saveInFlight) {
+        this.saveState = "error";
+        this.saveError = "Canvas changed elsewhere. Reload to discard local changes.";
+        this.emitSnapshot();
+        return;
+      }
       void this.load({ keepViewport: true, resetHistory: true, skipIfUnchanged: true });
       return;
     }
@@ -351,9 +392,86 @@ export class CanvasEngine {
     }
   }
 
-  private async save(): Promise<void> {
-    await saveDesign(this.canvasId, this.doc);
-    this.onPersisted();
+  public retrySave(): void {
+    if (this.saveState !== "error") return;
+    this.saveState = "saving";
+    this.saveError = null;
+    this.emitSnapshot();
+    void this.flushMutations();
+  }
+
+  public reloadFromServer(): void {
+    this.mutationGeneration++;
+    this.pendingMutations.length = 0;
+    this.saveState = "saved";
+    this.saveError = null;
+    void this.load({ keepViewport: true, resetHistory: true });
+  }
+
+  private queueOperation(operation: DesignOperation): void {
+    this.loadGeneration++;
+    const last = this.pendingMutations[this.pendingMutations.length - 1];
+    if (last?.kind === "operations") last.operations.push(operation);
+    else this.pendingMutations.push({ kind: "operations", operations: [operation] });
+    this.saveState = "saving";
+    this.saveError = null;
+    this.emitSnapshot();
+    void this.flushMutations();
+  }
+
+  private queueReplacement(): void {
+    this.loadGeneration++;
+    this.pendingMutations.push({ kind: "replace", design: parseDoc(cloneDoc(this.doc)) });
+    this.saveState = "saving";
+    this.saveError = null;
+    this.emitSnapshot();
+    void this.flushMutations();
+  }
+
+  private async flushMutations(): Promise<void> {
+    if (this.saveInFlight || !this.pendingMutations.length) return;
+    this.saveInFlight = true;
+    const generation = this.mutationGeneration;
+    const mutation = this.pendingMutations.shift()!;
+    try {
+      if (mutation.kind === "operations") {
+        const result = await applyDesignOperations(this.canvasId, mutation.operations);
+        this.revision = result.revision;
+        if (generation === this.mutationGeneration && !this.pendingMutations.length) {
+          this.doc = result.design;
+          this.render();
+        }
+      } else {
+        const result = await saveDesign(this.canvasId, mutation.design, mutation.revision ?? this.revision);
+        this.revision = result.revision;
+        if (generation === this.mutationGeneration && !this.pendingMutations.length) {
+          this.doc = mutation.design;
+          this.render();
+        }
+      }
+      if (generation === this.mutationGeneration) {
+        this.saveState = this.pendingMutations.length ? "saving" : "saved";
+        this.saveError = null;
+        this.onPersisted();
+      }
+    } catch (error) {
+      this.pendingMutations.unshift(mutation);
+      this.saveState = "error";
+      if (error instanceof ApiError && error.status === 409) {
+        const data = error.data;
+        if (data && typeof data === "object" && "revision" in data && typeof data.revision === "string") {
+          this.revision = data.revision;
+        }
+        this.saveError = "Canvas changed elsewhere. Retry to apply this change or reload.";
+      } else {
+        this.saveError = error instanceof Error ? error.message : "Could not save canvas";
+      }
+    } finally {
+      this.saveInFlight = false;
+      this.emitSnapshot();
+      if (generation !== this.mutationGeneration) void this.load({ keepViewport: true, resetHistory: true });
+      if (this.saveState === "saving") void this.flushMutations();
+    }
   }
 
   private pushUndo(): void {
@@ -439,6 +557,8 @@ export class CanvasEngine {
           board.y = originY + dy / this.zoom;
           frame.style.left = `${board.x}px`;
           frame.style.top = `${board.y}px`;
+        }, () => {
+          this.queueOperation({ type: "move", id: board.id, x: board.x, y: board.y });
         });
       });
       frame.prepend(label);
@@ -478,7 +598,7 @@ export class CanvasEngine {
       this.pushUndo();
       this.doc.notes = this.doc.notes.filter((item) => item.id !== noteData.id);
       this.selectedId = null;
-      void this.save();
+      this.queueOperation({ type: "delete", id: noteData.id });
       this.render();
     });
     note.append(remove);
@@ -491,7 +611,7 @@ export class CanvasEngine {
       note.addEventListener("blur", () => {
         noteData.text = note.innerText.trim();
         this.editingNoteId = null;
-        void this.save();
+        this.queueOperation({ type: "update-note", id: noteData.id, patch: { text: noteData.text } });
         this.render();
       });
       note.addEventListener("keydown", (event) => {
@@ -518,12 +638,14 @@ export class CanvasEngine {
         noteData.y = originY + dy / this.zoom;
         note.style.left = `${noteData.x}px`;
         note.style.top = `${noteData.y}px`;
+      }, () => {
+        this.queueOperation({ type: "move", id: noteData.id, x: noteData.x, y: noteData.y });
       });
     });
     this.world.append(note);
   }
 
-  private startDrag(event: PointerEvent, onMove: (dx: number, dy: number) => void): void {
+  private startDrag(event: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd: () => void): void {
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
@@ -534,7 +656,7 @@ export class CanvasEngine {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       this.world.classList.remove("dragging");
-      void this.save();
+      onEnd();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up, { once: true });

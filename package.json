@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "dev": "bun run src/cli.ts serve --open",
-    "build": "bun build --compile src/cli.ts --outfile designer"
+    "build": "bun run scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit && bunx tsc -p frontend --noEmit",
+    "check": "bun run typecheck && bun test && bun run build && bun run scripts/build-smoke.ts"
   },
   "devDependencies": {
     "@types/react": "^19.2.18",

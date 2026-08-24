@@ -37,7 +37,7 @@ export default function EditorView({ canvases }: { canvases: CanvasSummary[] }) 
   const setCanvasId = useUI((state) => state.setCanvasId);
   const setView = useUI((state) => state.setView);
   const [engine, setEngine] = useState<CanvasEngine | null>(null);
-  const [snapshot, setSnapshot] = useState<EngineSnapshot>({ zoom: 1, selectedId: null, canUndo: false, canRedo: false, layers: [] });
+  const [snapshot, setSnapshot] = useState<EngineSnapshot>({ zoom: 1, selectedId: null, canUndo: false, canRedo: false, layers: [], saveState: "saved", saveError: null });
   const [newOpen, setNewOpen] = useState(false);
   const current = canvases.find((canvas) => canvas.id === canvasId) ?? null;
   const live = canvases.filter((canvas) => !canvas.archived).sort((a, b) => a.order - b.order);
@@ -76,6 +76,13 @@ export default function EditorView({ canvases }: { canvases: CanvasSummary[] }) 
         <ToolbarIcon className="designer-toolbar-icon" label="Zoom in" disabled={!engine} onClick={() => engine?.zoomIn()}><ZoomIn /></ToolbarIcon>
         <ToolbarIcon className="designer-toolbar-icon designer-toolbar-fit" label="Fit view" disabled={!engine} onClick={() => engine?.fit()}><Maximize /></ToolbarIcon>
       </header>
+      {snapshot.saveState === "error" && (
+        <div className="absolute right-3 top-3 z-20 flex max-w-[min(420px,calc(100vw-1.5rem))] items-center gap-2 rounded-[10px] border border-[#5a3535] bg-[#2a1b1b] px-3 py-2 text-[11px] text-[#ffb4b4] shadow-lg">
+          <span className="min-w-0 flex-1">{snapshot.saveError ?? "Could not save canvas"}</span>
+          <Button variant="ghost" size="sm" className="shrink-0 text-[#ffb4b4]" onClick={() => engine?.retrySave()}>Retry</Button>
+          <Button variant="ghost" size="sm" className="shrink-0 text-[#ffb4b4]" onClick={() => engine?.reloadFromServer()}>Reload</Button>
+        </div>
+      )}
       <CanvasView canvasId={current.id} onEngine={setEngine} onSnapshot={setSnapshot} />
       <aside className="absolute left-3 top-16 z-10 max-h-[calc(100vh-5rem)] min-w-[170px] max-w-[220px] overflow-auto rounded-[10px] border border-edge bg-panel/95 p-1.5 shadow-lg backdrop-blur">
         {snapshot.layers.length ? snapshot.layers.map((layer) => (

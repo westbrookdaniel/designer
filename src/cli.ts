@@ -1,41 +1,62 @@
-import { existsSync } from "node:fs";
-import { setProjectRoot, loadRegistry, loadDesign, mutateDesign } from "./store";
-import { canvasExists, defaultCanvasId, upsertBoard } from "./canvases";
-import { uid } from "./schema";
+import { setProjectRoot, loadRegistry, loadDesign } from "./store";
+import { defaultCanvasId } from "./canvases";
+import { uid, type DesignDoc } from "./schema";
 import { serve } from "./server";
 
 setProjectRoot(process.cwd());
 
 const [, , cmd, ...rest] = process.argv;
 
-const VALUE_FLAGS = new Set(["w", "h", "x", "y", "c", "canvas", "port"]);
+const VALUE_FLAGS = new Set(["w", "h", "x", "y", "c", "canvas", "port", "url"]);
+type Flags = Record<string, string | boolean>;
 
-function parseFlags(args: string[]): Record<string, string | boolean> {
-  const flags: Record<string, string | boolean> = {};
+function parseArgs(args: string[]): { flags: Flags; positionals: string[] } {
+  const flags: Flags = {};
+  const positionals: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (!a.startsWith("-") || a === "-") continue;
-    const key = a.replace(/^-+/, "");
+    if (a === "--") {
+      positionals.push(...args.slice(i + 1));
+      break;
+    }
+    if (!a.startsWith("-") || a === "-") {
+      positionals.push(a);
+      continue;
+    }
+    const raw = a.replace(/^-+/, "");
+    const equals = raw.indexOf("=");
+    const key = equals >= 0 ? raw.slice(0, equals) : raw;
+    if (equals >= 0) {
+      flags[key] = raw.slice(equals + 1);
+      continue;
+    }
     const next = args[i + 1];
-    if (VALUE_FLAGS.has(key) && next !== undefined && !next.startsWith("-")) {
+    const numeric = next !== undefined && /^-?(?:\d+\.?\d*|\.\d+)$/.test(next);
+    if (VALUE_FLAGS.has(key) && next !== undefined && (!next.startsWith("-") || numeric)) {
       flags[key] = next;
       i++;
     } else {
       flags[key] = true;
     }
   }
-  return flags;
+  return { flags, positionals };
 }
 
-function resolveCanvas(flags: Record<string, string | boolean>): string {
+function parseFlags(args: string[]): Flags {
+  return parseArgs(args).flags;
+}
+
+function resolveCanvas(flags: Flags): string {
   const target = flags.c ?? flags.canvas;
   if (typeof target === "string" && target) {
-    if (!canvasExists(target)) {
+    const canvases = loadRegistry().canvases;
+    const matches = canvases.filter((canvas) => canvas.id === target || canvas.name === target);
+    if (matches.length !== 1) {
       console.error(`no such canvas: ${target}`);
-      console.error(`available: ${loadRegistry().canvases.map((c) => c.id).join(", ") || "(none)"}`);
+      console.error(`available: ${canvases.map((c) => `${c.id} (${c.name})`).join(", ") || "(none)"}`);
       process.exit(1);
     }
-    return target;
+    return matches[0].id;
   }
   const id = defaultCanvasId();
   if (!id) {
@@ -43,6 +64,46 @@ function resolveCanvas(flags: Record<string, string | boolean>): string {
     process.exit(1);
   }
   return id;
+}
+
+function serverBase(flags: Flags): string {
+  const value = flags.url ?? process.env.DESIGNER_URL ?? "http://localhost:4517";
+  return typeof value === "string" ? value.replace(/\/$/, "") : "http://localhost:4517";
+}
+
+async function serverRequest<T>(flags: Flags, path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${serverBase(flags)}${path}`, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout(1200),
+    });
+  } catch {
+    throw new Error(`designer serve is required for mutations; start it at ${serverBase(flags)}`);
+  }
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  return await response.json() as T;
+}
+
+async function resolveServerCanvas(flags: Flags): Promise<string> {
+  const registry = await serverRequest<{ canvases: Array<{ id: string; name: string; archived: boolean; order: number }> }>(flags, "/api/registry");
+  const target = flags.c ?? flags.canvas;
+  if (typeof target === "string" && target) {
+    const matches = registry.canvases.filter((canvas) => canvas.id === target || canvas.name === target);
+    if (matches.length !== 1) throw new Error(`no such canvas: ${target}`);
+    return matches[0].id;
+  }
+  const canvas = registry.canvases.filter((item) => !item.archived).sort((a, b) => a.order - b.order)[0];
+  if (!canvas) throw new Error("no canvases yet — run `designer serve` once to scaffold");
+  return canvas.id;
+}
+
+function numberFlag(flags: Flags, key: string, fallback: number): number {
+  const value = flags[key];
+  if (value === undefined || value === true) return fallback;
+  const result = Number(value);
+  if (!Number.isFinite(result)) throw new Error(`--${key} must be a number`);
+  return result;
 }
 
 const HELP = `designer — infinite canvases of iframed HTML artboards + sticky notes.
@@ -67,7 +128,7 @@ A local design tool for collaborating with AI agents on UI mockups.
 6. designer list                   # verify your changes landed
 
 the user usually keeps 'designer serve --open' running in another terminal;
-everything you do to the files appears live on their canvas.
+structured mutations go through that server and board-file edits appear live on the canvas.
 
 # commands
 
@@ -77,13 +138,14 @@ serve [--open] [--port N]        start the app at http://localhost:4517.
 
 canvases                         list all canvases (pinned/archived status)
 
-new <name> [--w N] [--h N]       create an artboard in the target canvas
+new <name> [--w N] [--h N]       create an artboard through the running server
 note "<text>" [--x N --y N]      leave a sticky note in the target canvas
 list                             compact summary of boards + notes
 state                            print the full design.json of the target canvas
 
-all file commands accept -c <canvas-id-or-name> to pick the canvas
-(defaults to the first non-archived canvas).
+all commands accept -c <canvas-id-or-name> to pick the canvas
+(defaults to the first non-archived canvas); mutations require the server.
+mutating commands accept --url URL or DESIGNER_URL when the server uses a custom port.
 
 upgrade                          pull latest from origin into ~/.designer and rebuild.
                                  on failure prints exact instructions an agent can run.
@@ -97,8 +159,8 @@ installs to ~/.designer and puts the binary on your PATH.
 
 - board files must be complete HTML documents: doctype, <style>/<script> inline,
   no external build step. system fonts or CDN links are fine.
-- you may edit design.json directly (move/resize boards, add/remove notes) but
-  keep the exact schema shown by 'state'. prefer the CLI where possible.
+- structured canvas mutations go through the running server or the CLI; do not
+  edit design.json directly while the server is running.
 - note text preserves newlines. use them for multi-point feedback.
 - deleting a board from design.json does NOT delete its html file.`;
 
@@ -124,7 +186,13 @@ async function main(): Promise<void> {
 
     case "serve": {
       const flags = parseFlags(rest);
-      serve(flags.open === true || flags.o === true, typeof flags.port === "string" ? Number(flags.port) : undefined);
+      const handle = serve(flags.open === true || flags.o === true, typeof flags.port === "string" ? Number(flags.port) : undefined);
+      const shutdown = () => {
+        handle.stop();
+        process.exit(0);
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
       break;
     }
 
@@ -139,42 +207,45 @@ async function main(): Promise<void> {
     }
 
     case "new": {
-      const name = rest.find((a) => !a.startsWith("-"));
+      const { flags, positionals } = parseArgs(rest);
+      const name = positionals.join(" ");
       if (!name) {
         console.error("usage: designer new <name> [--w N] [--h N] [-c canvas]");
         process.exit(1);
       }
-      const flags = parseFlags(rest);
-      const cid = resolveCanvas(flags);
-      const board = await upsertBoard(cid, name, Number(flags.w), Number(flags.h));
-      console.log(`board "${board!.name}" → canvases/${cid}/boards/${board!.file} (${board!.w}×${board!.h})`);
+      const cid = await resolveServerCanvas(flags);
+      const result = await serverRequest<{ file: string; board?: { w: number; h: number; name: string } }>(flags, `/api/board?canvas=${encodeURIComponent(cid)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, w: numberFlag(flags, "w", 1440), h: numberFlag(flags, "h", 900) }),
+      });
+      const width = result.board?.w ?? numberFlag(flags, "w", 1440);
+      const height = result.board?.h ?? numberFlag(flags, "h", 900);
+      console.log(`board "${result.board?.name ?? name}" → canvases/${cid}/boards/${result.file} (${width}×${height})`);
       break;
     }
 
     case "note": {
-      const textStart = rest.findIndex((a) => !a.startsWith("-"));
-      const textParts: string[] = [];
-      let i = textStart < 0 ? rest.length : textStart;
-      while (i < rest.length && !(rest[i].startsWith("-") && i > textStart)) {
-        if (!rest[i].startsWith("-")) textParts.push(rest[i]);
-        i++;
-      }
-      const text = textParts.join(" ");
+      const { flags, positionals } = parseArgs(rest);
+      const text = positionals.join(" ");
       if (!text) {
         console.error('usage: designer note "text" [--x N --y N] [-c canvas]');
         process.exit(1);
       }
-      const flags = parseFlags(rest.filter((_, idx) => idx >= textStart));
-      const cid = resolveCanvas(flags);
-      await mutateDesign(cid, (doc) => {
-        const maxX = doc.boards.reduce((m, b) => Math.max(m, b.x + b.w), 0);
-        doc.notes.push({
-          id: uid("note"),
-          x: Number(flags.x) || maxX + 60,
-          y: Number(flags.y) || 40 + doc.notes.length * 160,
-          w: 240,
-          text,
-        });
+      const cid = await resolveServerCanvas(flags);
+      const doc = await serverRequest<DesignDoc>(flags, `/api/design?canvas=${encodeURIComponent(cid)}`);
+      const maxX = doc.boards.reduce((m, b) => Math.max(m, b.x + b.w), 0);
+      const note = {
+        id: uid("note"),
+        x: numberFlag(flags, "x", maxX + 60),
+        y: numberFlag(flags, "y", 40 + doc.notes.length * 160),
+        w: 240,
+        text,
+      };
+      await serverRequest(flags, `/api/design/operations?canvas=${encodeURIComponent(cid)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operations: [{ type: "add-note", note }] }),
       });
       console.log(`note added to ${cid}: "${text}"`);
       break;
@@ -221,4 +292,7 @@ async function main(): Promise<void> {
   }
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

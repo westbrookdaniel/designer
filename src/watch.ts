@@ -2,7 +2,7 @@
 // changes only. Self-writes are detected by comparing content hashes against
 // what store.ts recorded — no timing windows, no suppression flags.
 
-import { watch } from "node:fs";
+import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { changedExternally, projectRoot, registryFile } from "./store";
 
@@ -14,21 +14,38 @@ export type WatchEvent = {
   origin?: string;
 };
 
-export function startWatcher(emit: (e: WatchEvent) => void): void {
+export interface WatchHandle {
+  close(): void;
+}
+
+export function startWatcher(emit: (e: WatchEvent) => void): WatchHandle {
+  let watcher: FSWatcher | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const pending = new Set<string>();
+
   try {
     const root = projectRoot();
-    const pending = new Set<string>();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    watch(root, { recursive: true }, (_e, filename) => {
+    watcher = watch(root, { recursive: true }, (_e, filename) => {
       if (!filename) return; // unnamed events can't be mapped to a path
-      pending.add(filename);
+      const path = String(filename).replaceAll("\\", "/");
+      if (path !== "registry.json" && !path.startsWith("canvases/")) return;
+      pending.add(path);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => flush(pending, emit), 120);
     });
   } catch (err) {
     console.error("[designer] watcher failed:", err);
   }
+
+  return {
+    close() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      pending.clear();
+      watcher?.close();
+      watcher = null;
+    },
+  };
 }
 
 function flush(pending: Set<string>, emit: (e: WatchEvent) => void): void {

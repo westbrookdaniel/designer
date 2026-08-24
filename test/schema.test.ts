@@ -57,9 +57,13 @@ describe("normalizeDesign", () => {
 });
 
 describe("isValidDesignBody", () => {
-  test("requires boards and notes arrays with board.file strings", () => {
+  test("requires complete board and note entries", () => {
     expect(isValidDesignBody({ boards: [], notes: [] })).toBe(true);
-    expect(isValidDesignBody({ boards: [{ file: "a.html" }], notes: [] })).toBe(true);
+    expect(isValidDesignBody({
+      boards: [{ id: "b1", name: "A", file: "a.html", x: 0, y: 0, w: 100, h: 100 }],
+      notes: [],
+    })).toBe(true);
+    expect(isValidDesignBody({ boards: [{ file: "a.html" }], notes: [] })).toBe(false);
     expect(isValidDesignBody({ boards: [{}], notes: [] })).toBe(false);
     expect(isValidDesignBody({ boards: [] })).toBe(false);
     expect(isValidDesignBody(null)).toBe(false);

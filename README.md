@@ -1,6 +1,6 @@
 # designer
 
-Figma-like infinite canvases of iframed HTML artboards + sticky notes, served locally by Bun. The filesystem is the API: agents edit `design.json` and board HTML directly — no tool protocol needed.
+Figma-like infinite canvases of iframed HTML artboards + sticky notes, served locally by Bun. The server owns structured canvas mutations; board HTML remains directly editable source.
 
 ## Install
 
@@ -41,20 +41,20 @@ Legacy single-canvas projects (`design.json` + `boards/` at root) are migrated a
 - **My Designs** (at `/`): grid of canvases — thumbnails, inline rename, pin to top, duplicate, drag to reorder, archive.
 - **Canvas URLs**: each editor is addressable at `/canvas/<canvas-id>` and the archive is at `/archive`, so refresh and browser back/forward preserve the current view.
 - **Archive**: restore, delete forever, empty archive. Archived canvases are kept until deleted.
-- **⌘K**: command palette — search canvases, new canvas (⇧⌘N), open archive (⇧⇧A... ⇧⌘A).
+- **⌘K**: command palette — search canvases and run canvas actions. **⇧⌘A** opens the archive.
 
 ## CLI
 
 ```sh
 designer serve [--open] [--port N]
 designer canvases                       # list canvases
-designer new "Pricing" --w 1200 --h 800 # create an artboard
-designer note "make CTA bigger"         # leave a sticky note
+designer new "Pricing" --w 1200 --h 800 # create an artboard through the server
+designer note "make CTA bigger"         # leave a sticky note through the server
 designer list                           # boards + notes summary
 designer state                          # full design.json of target canvas
 ```
 
-All file commands accept `-c <canvas-id-or-name>` (default: first non-archived canvas). Run from the project directory.
+Mutating CLI commands require `designer serve` and accept `-c <canvas-id-or-name>` (default: first non-archived canvas). Set `DESIGNER_URL` or pass `--url` when the server is not on port 4517. Read-only commands can run directly from the project directory.
 
 `designer help` prints the full agent-oriented guide.
 
@@ -67,11 +67,15 @@ All file commands accept `-c <canvas-id-or-name>` (default: first non-archived c
 | `PATCH /api/canvas/:id` | `{name?, pinned?, archived?, order?}` |
 | `DELETE /api/canvas/:id` | delete forever |
 | `POST /api/canvas/:id/duplicate` | copy canvas + boards |
-| `POST /api/canvas/x/empty-archive` | permanently delete all archived |
-| `GET/PUT /api/design?canvas=` | design doc read/write |
+| `POST /api/archive/empty` | permanently delete all archived |
+| `GET /api/design?canvas=` | design doc read with `ETag`/revision |
+| `PUT /api/design?canvas=` | conflict-safe full replacement; requires `If-Match` |
+| `POST /api/design/operations?canvas=` | apply typed incremental design operations |
 | `POST /api/board?canvas=` | `{name,w,h}` → create artboard |
 | `GET /boards/:file?canvas=` | serve board html (wheel-forwarding injected) |
 | `GET /api/events` | SSE: `design`, `board`, `registry` events |
+
+The server binds to loopback and treats board HTML as trusted executable content. Do not expose it to a network or load untrusted board files without adding authentication and iframe isolation.
 
 ## License
 

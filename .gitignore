@@ -4,3 +4,4 @@ designer
 # Runtime project data created when serving from the repository root.
 registry.json
 canvases/
+.designer-server.lock

@@ -41,11 +41,24 @@ function newProject(): string {
 describe("store", () => {
   beforeEach(() => newProject());
 
-  test("loadDesign normalizes corrupt json into an empty doc (no throw)", () => {
+  test("loadDesign rejects corrupt json instead of returning empty data", () => {
     writeFileSync(designFile("main"), "{not json!!");
-    const doc = loadDesign("main");
-    expect(doc.boards).toEqual([]);
-    expect(doc.notes).toEqual([]);
+    expect(() => loadDesign("main")).toThrow();
+    expect(readFileSync(designFile("main"), "utf8")).toBe("{not json!!");
+  });
+
+  test("loadDesign rejects valid JSON with the wrong document shape", () => {
+    writeFileSync(designFile("main"), "null");
+    expect(() => loadDesign("main")).toThrow();
+    writeFileSync(designFile("main"), JSON.stringify({ boards: [], notes: "wrong" }));
+    expect(() => loadDesign("main")).toThrow();
+    writeFileSync(designFile("main"), JSON.stringify({ boards: [{ file: "a.html" }], notes: [] }));
+    expect(() => loadDesign("main")).toThrow();
+  });
+
+  test("loadRegistry rejects valid JSON with the wrong registry shape", () => {
+    writeFileSync(registryFile(), "{}");
+    expect(() => loadRegistry()).toThrow();
   });
 
   test("saveDesign writes atomically and leaves no tmp files behind", async () => {

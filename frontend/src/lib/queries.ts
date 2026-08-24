@@ -12,12 +12,14 @@ export function useRegistry() {
     queryFn: fetchRegistry,
     select: (r): CanvasSummary[] =>
       [...r.canvases].sort((a, b) => a.order - b.order),
-    staleTime: Infinity, // invalidated via SSE, never refetched on a timer
+    staleTime: Infinity, // SSE handles normal updates; the interval heals missed events
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
   });
 
   // Design and board events also change the summaries used by the list cards.
   useEffect(() => onServerEvent((e) => {
-    if (e.type === "registry" || e.type === "design" || e.type === "board") {
+    if (e.type === "resync" || e.type === "registry" || e.type === "design" || e.type === "board") {
       void queryClient.invalidateQueries({ queryKey: ["registry"] });
     }
   }), [queryClient]);

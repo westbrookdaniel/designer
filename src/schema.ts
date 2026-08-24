@@ -1,6 +1,5 @@
 // Types + runtime validation. Agents hand-edit design.json and registry.json,
-// so every load passes through normalize* — malformed input becomes valid data
-// instead of a crash downstream.
+// so every load passes through normalize*.
 
 export interface Board {
   id: string;
@@ -68,58 +67,83 @@ const num = (v: unknown, fallback: number): number => {
 const str = (v: unknown, fallback: string): string =>
   typeof v === "string" && v.length ? v : fallback;
 
-/** Coerce unknown JSON into a valid DesignDoc. Never throws. */
-export function normalizeDesign(raw: any): DesignDoc {
-  const boards: Board[] = Array.isArray(raw?.boards) ? raw.boards : [];
-  const notes: Note[] = Array.isArray(raw?.notes) ? raw.notes : [];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** Coerce unknown input into a valid DesignDoc. Never throws. */
+export function normalizeDesign(raw: unknown): DesignDoc {
+  const record = isRecord(raw) ? raw : null;
+  const boards: unknown[] = Array.isArray(record?.boards) ? record.boards : [];
+  const notes: unknown[] = Array.isArray(record?.notes) ? record.notes : [];
   return {
     version: 1,
-    boards: boards.map((b, i) => ({
-      id: str(b?.id, `board_${i}_${uid("x")}`),
-      name: str(b?.name, `Board ${i + 1}`),
-      file: str(b?.file, "").replace(/[\/\\]/g, ""),
-      x: num(b?.x, 0),
-      y: num(b?.y, 0),
-      w: Math.min(Math.max(num(b?.w, 1440), 40), 8000),
-      h: Math.min(Math.max(num(b?.h, 900), 40), 8000),
-    })).filter((b) => b.file),
-    notes: notes.map((n, i) => ({
-      id: str(n?.id, `note_${i}_${uid("x")}`),
-      x: num(n?.x, 0),
-      y: num(n?.y, 0),
-      ...(Number.isFinite(Number(n?.w)) ? { w: num(n?.w, 240) } : {}),
-      text: typeof n?.text === "string" ? n.text : "",
-      color: typeof n?.color === "string" ? n.color : undefined,
-    })),
+    boards: boards.map((value, i) => {
+      const board = isRecord(value) ? value : {};
+      return {
+        id: str(board.id, `board_${i}_${uid("x")}`),
+        name: str(board.name, `Board ${i + 1}`),
+        file: str(board.file, "").replace(/[\/\\]/g, ""),
+        x: num(board.x, 0),
+        y: num(board.y, 0),
+        w: Math.min(Math.max(num(board.w, 1440), 40), 8000),
+        h: Math.min(Math.max(num(board.h, 900), 40), 8000),
+      };
+    }).filter((b) => b.file),
+    notes: notes.map((value, i) => {
+      const note = isRecord(value) ? value : {};
+      return {
+        id: str(note.id, `note_${i}_${uid("x")}`),
+        x: num(note.x, 0),
+        y: num(note.y, 0),
+        ...(Number.isFinite(Number(note.w)) ? { w: num(note.w, 240) } : {}),
+        text: typeof note.text === "string" ? note.text : "",
+        color: typeof note.color === "string" ? note.color : undefined,
+      };
+    }),
   };
 }
 
 /** Validate a doc coming in over PUT — stricter than normalize. */
-export function isValidDesignBody(raw: any): raw is DesignDoc {
+export function isValidDesignBody(raw: unknown): boolean {
+  if (!isRecord(raw) || !Array.isArray(raw.boards) || !Array.isArray(raw.notes)) return false;
   return (
-    !!raw &&
-    Array.isArray(raw.boards) &&
-    Array.isArray(raw.notes) &&
-    raw.boards.every(
-      (b: any) => typeof b === "object" && b !== null && typeof b.file === "string"
-    )
+    raw.boards.every((board) => isRecord(board) &&
+      typeof board.id === "string" &&
+      typeof board.name === "string" &&
+      typeof board.file === "string" &&
+      typeof board.x === "number" && Number.isFinite(board.x) &&
+      typeof board.y === "number" && Number.isFinite(board.y) &&
+      typeof board.w === "number" && Number.isFinite(board.w) &&
+      typeof board.h === "number" && Number.isFinite(board.h)) &&
+    raw.notes.every((note) => isRecord(note) &&
+      typeof note.id === "string" &&
+      typeof note.x === "number" && Number.isFinite(note.x) &&
+      typeof note.y === "number" && Number.isFinite(note.y) &&
+      typeof note.text === "string" &&
+      (note.w === undefined || (typeof note.w === "number" && Number.isFinite(note.w))) &&
+      (note.color === undefined || typeof note.color === "string"))
   );
 }
 
-/** Coerce unknown JSON into a valid Registry. Never throws. */
-export function normalizeRegistry(raw: any): Registry {
-  const canvases: CanvasMeta[] = Array.isArray(raw?.canvases) ? raw.canvases : [];
+/** Coerce unknown input into a valid Registry. Never throws. */
+export function normalizeRegistry(raw: unknown): Registry {
+  const record = isRecord(raw) ? raw : null;
+  const canvases: unknown[] = Array.isArray(record?.canvases) ? record.canvases : [];
   return {
     version: 1,
-    canvases: canvases.map((c, i) => ({
-      id: str(c?.id, `canvas_${i}`),
-      name: str(c?.name, `Canvas ${i + 1}`),
-      color: str(c?.color, CANVAS_COLORS[i % CANVAS_COLORS.length]),
-      pinned: c?.pinned === true,
-      archived: c?.archived === true,
-      order: num(c?.order, i),
-      createdAt: num(c?.createdAt, Date.now()),
-      updatedAt: num(c?.updatedAt, Date.now()),
-    })).filter((c) => /^[a-z0-9-]+$/.test(c.id)),
+    canvases: canvases.map((value, i) => {
+      const canvas = isRecord(value) ? value : {};
+      return {
+        id: str(canvas.id, `canvas_${i}`),
+        name: str(canvas.name, `Canvas ${i + 1}`),
+        color: str(canvas.color, CANVAS_COLORS[i % CANVAS_COLORS.length]),
+        pinned: canvas.pinned === true,
+        archived: canvas.archived === true,
+        order: num(canvas.order, i),
+        createdAt: num(canvas.createdAt, Date.now()),
+        updatedAt: num(canvas.updatedAt, Date.now()),
+      };
+    }).filter((c) => /^[a-z0-9-]+$/.test(c.id)),
   };
 }

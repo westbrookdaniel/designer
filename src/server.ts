@@ -1,22 +1,33 @@
-import { mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import index from "../frontend/index.html";
 import {
   canvasesDir,
-  loadDesign,
+  loadDesignSnapshot,
   readBoard,
   boardExists,
   setProjectRoot,
   replaceDesign,
+  mutateDesignWithRevision,
+  StaleDesignError,
+  CorruptJsonError,
 } from "./store";
 import * as canvases from "./canvases";
 import { scaffoldIfMissing } from "./scaffold";
-import { startWatcher, type WatchEvent } from "./watch";
+import { startWatcher, type WatchEvent, type WatchHandle } from "./watch";
 import { isValidDesignBody, normalizeDesign } from "./schema";
+import {
+  applyDesignOperations,
+  InvalidDesignOperationError,
+  parseDesignOperations,
+} from "./design-ops";
 
 const DEFAULT_PORT = 4517;
 
 // ---- SSE ----
 const sseClients = new Set<ReadableStreamDefaultController>();
+let sseHeartbeat: ReturnType<typeof setInterval> | null = null;
+let allowedOrigins = new Set<string>();
 
 const ORIGIN_HEADER = "x-designer-origin";
 
@@ -31,8 +42,7 @@ function csrfBlocked(req: Request): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return false;
   try {
-    const u = new URL(origin);
-    return !["localhost", "127.0.0.1"].includes(u.hostname);
+    return !allowedOrigins.has(new URL(origin).origin);
   } catch {
     return true;
   }
@@ -49,13 +59,20 @@ function broadcast(event: WatchEvent): void {
   }
 }
 
+function closeSseClients(): void {
+  for (const client of sseClients) {
+    try { client.close(); } catch { /* already closed */ }
+  }
+  sseClients.clear();
+}
+
 // ---- helpers ----
-const json = (data: unknown, status = 200): Response =>
-  Response.json(data as any, { status });
+const json = (data: unknown, status = 200, headers?: HeadersInit): Response =>
+  Response.json(data, { status, headers });
 const err = (status: number, message: string): Response =>
   json({ error: message }, status);
 
-async function body(req: Request): Promise<any | null> {
+async function body(req: Request): Promise<unknown | null> {
   try {
     return await req.json();
   } catch {
@@ -63,18 +80,50 @@ async function body(req: Request): Promise<any | null> {
   }
 }
 
-/** Canvas param is mandatory on mutating routes so writes can never land on
- *  an implicit default the client didn't intend. */
-function requireCanvas(url: URL): string | null {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+type RequiredCanvas = { id: string } | { response: Response };
+
+/** Canvas param is mandatory on mutating routes. An invalid supplied id is a
+ *  not-found error, not a request missing its required parameter. */
+function requireCanvas(url: URL): RequiredCanvas {
+  if (!url.searchParams.has("canvas")) return { response: err(400, "explicit ?canvas= required") };
   const id = url.searchParams.get("canvas");
-  return id && canvases.canvasExists(id) ? id : null;
+  if (!id || !canvases.canvasExists(id)) return { response: err(404, "no such canvas") };
+  return { id };
 }
 
 /** Reads may fall back to the first non-archived canvas. */
 function resolveCanvas(url: URL): string | null {
-  const explicit = requireCanvas(url);
-  if (explicit) return explicit;
+  if (url.searchParams.has("canvas")) {
+    const explicit = url.searchParams.get("canvas");
+    return explicit && canvases.canvasExists(explicit) ? explicit : null;
+  }
   return canvases.defaultCanvasId();
+}
+
+function etag(revision: string): string {
+  return `"${revision}"`;
+}
+
+function revisionHeaders(revision: string): HeadersInit {
+  return { etag: etag(revision), "x-designer-revision": revision };
+}
+
+function etagTokens(header: string): string[] {
+  return header.split(",").map((value) => value.trim()).filter(Boolean);
+}
+
+function matchesEtag(header: string | null, revision: string): boolean {
+  if (!header) return false;
+  return etagTokens(header).some((candidate) => candidate === "*" || candidate.replace(/^W\//, "") === etag(revision));
+}
+
+function strongIfMatch(header: string | null, revision: string): boolean {
+  if (!header) return false;
+  return etagTokens(header).some((candidate) => candidate === "*" || candidate === etag(revision));
 }
 
 // ---- board serving ----
@@ -94,7 +143,7 @@ const WHEEL_FORWARDER = `(function () {
 })();`;
 
 function notFoundBoardPage(missingPath: string): Response {
-  const safePath = missingPath.replace(/[<>&"]/g, "");
+  const safePath = escapeHtml(missingPath);
   const html = `<!doctype html>
 <html>
 <head>
@@ -125,10 +174,21 @@ function notFoundBoardPage(missingPath: string): Response {
   return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character] ?? character);
+}
+
 function serveBoard(canvasId: string, file: string): Response {
   if (!boardExists(canvasId, file)) return notFoundBoardPage(`boards/${file}`);
   let html = readBoard(canvasId, file) ?? "";
-  const script = `<script data-designer>${WHEEL_FORWARDER.replace("__BOARD_FILE__", JSON.stringify(file.replace(/[\/\\]/g, "")))}</script>`;
+  const safeFile = JSON.stringify(file.replace(/[\/\\]/g, "")).replace(/</g, "\\u003c");
+  const script = `<script data-designer>${WHEEL_FORWARDER.replace("__BOARD_FILE__", safeFile)}</script>`;
   html = html.includes("</body>") ? html.replace(/<\/body>/i, script + "</body>") : html + script;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
@@ -141,7 +201,11 @@ const routes: Route[] = [
   ["GET", /^\/api\/events$/, ({ req }) => {
     let controller!: ReadableStreamDefaultController;
     const stream = new ReadableStream({
-      start(c) { controller = c; sseClients.add(c); },
+      start(c) {
+        controller = c;
+        sseClients.add(c);
+        c.enqueue(": connected\n\n");
+      },
       cancel() { sseClients.delete(controller); },
     });
     return new Response(stream, {
@@ -153,7 +217,8 @@ const routes: Route[] = [
 
   ["POST", /^\/api\/canvases$/, async ({ req }) => {
     const b = await body(req);
-    const name = String(b?.name || "").trim().slice(0, 60);
+    const requestBody: Record<string, unknown> = isRecord(b) ? b : {};
+    const name = String(requestBody.name || "").trim().slice(0, 60);
     if (!name) return err(400, "name required");
     const canvas = await canvases.createCanvas(name, requestOrigin(req));
     return json({ ok: true, canvas });
@@ -161,7 +226,7 @@ const routes: Route[] = [
 
   ["PATCH", /^\/api\/canvas\/([^\/]+)$/, async ({ req, params }) => {
     const b = await body(req);
-    if (!b) return err(400, "invalid body");
+    if (!isRecord(b)) return err(400, "invalid body");
     const meta = await canvases.patchCanvas(params[0], b, requestOrigin(req));
     if (!meta) return err(404, "no such canvas");
     return json({ ok: true, canvas: meta });
@@ -184,34 +249,90 @@ const routes: Route[] = [
     return json({ ok: true, deleted });
   }],
 
-  ["GET", /^\/api\/design$/, ({ url }) => {
+  ["GET", /^\/api\/design$/, ({ req, url }) => {
     const id = resolveCanvas(url);
     if (!id) return err(404, "no canvas");
-    return json(loadDesign(id));
+    const snapshot = loadDesignSnapshot(id);
+    const headers = revisionHeaders(snapshot.revision);
+    if (matchesEtag(req.headers.get("if-none-match"), snapshot.revision)) {
+      return new Response(null, { status: 304, headers });
+    }
+    return json(snapshot.design, 200, headers);
   }],
 
   ["PUT", /^\/api\/design$/, async ({ req, url }) => {
-    const id = requireCanvas(url);
-    if (!id) return err(400, "explicit ?canvas= required");
+    const selected = requireCanvas(url);
+    if ("response" in selected) return selected.response;
     const b = await body(req);
     if (!isValidDesignBody(b)) return err(400, "invalid design doc");
-    await replaceDesign(id, normalizeDesign(b));
-    broadcast({ type: "design", canvas: id, origin: requestOrigin(req) });
-    return json({ ok: true });
+    if (!req.headers.has("if-match")) return err(428, "if-match required for design replacement");
+    try {
+      const current = loadDesignSnapshot(selected.id);
+      if (!strongIfMatch(req.headers.get("if-match"), current.revision)) {
+        return json(
+          { error: "design replacement is based on a stale revision", revision: current.revision, design: current.design },
+          409,
+          revisionHeaders(current.revision),
+        );
+      }
+      const revision = await replaceDesign(selected.id, normalizeDesign(b), current.revision);
+      const headers = revisionHeaders(revision);
+      broadcast({ type: "design", canvas: selected.id, origin: requestOrigin(req) });
+      return json({ ok: true, revision }, 200, headers);
+    } catch (error) {
+      if (!(error instanceof StaleDesignError)) throw error;
+      const headers = revisionHeaders(error.currentRevision);
+      return json(
+        { error: error.message, revision: error.currentRevision, design: error.currentDesign },
+        409,
+        headers,
+      );
+    }
+  }],
+
+  ["POST", /^\/api\/design\/(?:operations|ops)$/, async ({ req, url }) => {
+    const selected = requireCanvas(url);
+    if ("response" in selected) return selected.response;
+    const parsed = parseDesignOperations(await body(req));
+    if (!parsed) return err(400, "invalid design operations");
+    if (parsed.length === 0) {
+      const snapshot = loadDesignSnapshot(selected.id);
+      return json(
+        { ok: true, design: snapshot.design, revision: snapshot.revision },
+        200,
+        revisionHeaders(snapshot.revision),
+      );
+    }
+    try {
+      const outcome = await mutateDesignWithRevision(selected.id, (design) => {
+        applyDesignOperations(design, parsed);
+        return design;
+      });
+      broadcast({ type: "design", canvas: selected.id, origin: requestOrigin(req) });
+      return json(
+        { ok: true, design: outcome.result, revision: outcome.revision },
+        200,
+        revisionHeaders(outcome.revision),
+      );
+    } catch (error) {
+      if (error instanceof InvalidDesignOperationError) return err(400, error.message);
+      throw error;
+    }
   }],
 
   ["POST", /^\/api\/board$/, async ({ req, url }) => {
-    const id = requireCanvas(url);
-    if (!id) return err(400, "explicit ?canvas= required");
+    const selected = requireCanvas(url);
+    if ("response" in selected) return selected.response;
     const b = await body(req);
+    const requestBody: Record<string, unknown> = isRecord(b) ? b : {};
     const board = await canvases.upsertBoard(
-      id,
-      String(b?.name || ""),
-      Number(b?.w),
-      Number(b?.h),
+      selected.id,
+      String(requestBody.name || ""),
+      Number(requestBody.w),
+      Number(requestBody.h),
       requestOrigin(req)
     );
-    return json({ ok: true, file: board?.file });
+    return json({ ok: true, file: board?.file, board });
   }],
 
   ["GET", /^\/boards\/([^\/]+)$/, ({ url, params }) => {
@@ -235,34 +356,142 @@ async function handle(req: Request): Promise<Response> {
     }
     return err(404, "not found");
   } catch (e) {
+    if (e instanceof CorruptJsonError) return err(500, e.message);
     console.error("[designer]", e);
     return err(500, "internal error");
   }
 }
 
+const SERVER_LOCK_FILE = ".designer-server.lock";
+
+interface ProjectLock {
+  path: string;
+  released: boolean;
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH");
+  }
+}
+
+function acquireProjectLock(): ProjectLock {
+  const path = join(projectRootForLock(), SERVER_LOCK_FILE);
+  for (;;) {
+    try {
+      mkdirSync(path, { mode: 0o700 });
+      writeFileSync(join(path, "pid"), `${process.pid}\n`, { mode: 0o600 });
+      return { path, released: false };
+    } catch (error) {
+      if (!(typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST")) throw error;
+      let pid = 0;
+      let legacyFile = false;
+      try {
+        legacyFile = lstatSync(path).isFile();
+      } catch {
+        // The owner may be replacing a stale lock between attempts.
+      }
+      try {
+        pid = Number.parseInt(readFileSync(legacyFile ? path : join(path, "pid"), "utf8"), 10);
+      } catch {
+        // The directory exists before its pid is published. Treat it as owned.
+      }
+      if (pid > 0 && processIsAlive(pid)) {
+        throw new Error(`a designer server already owns ${projectRootForLock()}`);
+      }
+      if (pid === 0 && !legacyFile) {
+        const age = Date.now() - lstatSync(path).mtimeMs;
+        if (age < 5_000) throw new Error(`a designer server is starting for ${projectRootForLock()}`);
+      }
+      rmSync(path, { recursive: true, force: true });
+    }
+  }
+}
+
+function projectRootForLock(): string {
+  return process.cwd();
+}
+
+function releaseProjectLock(lock: ProjectLock): void {
+  if (lock.released) return;
+  lock.released = true;
+  try {
+    rmSync(lock.path, { recursive: true, force: true });
+  } catch (error) {
+    throw error;
+  }
+}
+
 export function serve(openBrowser = false, port?: number): { url: string; stop(): void } {
   setProjectRoot(process.cwd());
-  scaffoldIfMissing();
-  mkdirSyncCanvases();
+  const lock = acquireProjectLock();
+  let server: ReturnType<typeof Bun.serve> | null = null;
+  let watcher: WatchHandle | null = null;
+  try {
+    scaffoldIfMissing();
+    mkdirSyncCanvases();
 
-  canvases.setEvents({
-    registryChanged: (origin) => broadcast({ type: "registry", origin }),
-    designChanged: (id, origin) => broadcast({ type: "design", canvas: id, origin }),
-  });
-  startWatcher(broadcast);
-
-  const actualPort = port ?? (Number(process.env.PORT) || DEFAULT_PORT);
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: actualPort,
-    routes: { "/": index, "/archive": index, "/canvas/:id": index },
-    fetch: handle,
-  });
-  const url = `http://localhost:${server.port}`;
-  console.log(`designer running at ${url}`);
-  console.log(`project root: ${process.cwd()}`);
-  if (openBrowser) Bun.spawn(["open", url]);
-  return { url, stop: () => server.stop(true) };
+    canvases.setEvents({
+      registryChanged: (origin) => broadcast({ type: "registry", origin }),
+      designChanged: (id, origin) => broadcast({ type: "design", canvas: id, origin }),
+    });
+    const actualPort = port ?? (Number(process.env.PORT) || DEFAULT_PORT);
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: actualPort,
+      routes: {
+        "/": index,
+        "/archive": index,
+        "/archive/": index,
+        "/canvas/:id": index,
+        "/canvas/:id/": index,
+      },
+      fetch: handle,
+    });
+    watcher = startWatcher(broadcast);
+    allowedOrigins = new Set([
+      `http://localhost:${server.port}`,
+      `http://127.0.0.1:${server.port}`,
+    ]);
+    sseHeartbeat = setInterval(() => {
+      for (const client of sseClients) {
+        try { client.enqueue(": keep-alive\n\n"); } catch { sseClients.delete(client); }
+      }
+    }, 20_000);
+    sseHeartbeat.unref?.();
+    const url = `http://localhost:${server.port}`;
+    console.log(`designer running at ${url}`);
+    console.log(`project root: ${process.cwd()}`);
+    if (openBrowser) Bun.spawn(["open", url]);
+    let stopped = false;
+    return {
+      url,
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        try {
+          server?.stop(true);
+        } finally {
+          watcher?.close();
+          if (sseHeartbeat) clearInterval(sseHeartbeat);
+          sseHeartbeat = null;
+          closeSseClients();
+          releaseProjectLock(lock);
+        }
+      },
+    };
+  } catch (error) {
+    watcher?.close();
+    server?.stop(true);
+    if (sseHeartbeat) clearInterval(sseHeartbeat);
+    sseHeartbeat = null;
+    closeSseClients();
+    releaseProjectLock(lock);
+    throw error;
+  }
 }
 
 function mkdirSyncCanvases(): void {

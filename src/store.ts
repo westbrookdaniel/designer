@@ -6,11 +6,12 @@
 //   self-writes from external edits without timing hacks
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   normalizeDesign,
   normalizeRegistry,
+  isValidDesignBody,
   type DesignDoc,
   type Registry,
 } from "./schema";
@@ -60,41 +61,91 @@ function sha256(s: string): string {
 function readText(path: string): string | null {
   try {
     return readFileSync(path, "utf8");
-  } catch {
-    return null;
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return null;
+    throw error;
   }
+}
+
+function isErrno(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
 /** True when the file on disk differs from what we last wrote. */
 export function changedExternally(path: string): boolean {
   const disk = readText(path);
   const known = writtenHashes.get(path);
-  if (disk === null) return known !== null; // deleted externally
+  if (disk === null) return true; // a missing watched file is an external deletion
   return known !== sha256(disk);
 }
 
-function atomicWrite(path: string, body: string): void {
+function atomicWrite(path: string, body: string): string {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, body);
-  renameSync(tmp, path);
-  writtenHashes.set(path, sha256(body));
+  try {
+    renameSync(tmp, path);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+  const revision = sha256(body);
+  writtenHashes.set(path, revision);
+  return revision;
 }
 
-function parseJson(path: string): any | null {
+export class CorruptJsonError extends Error {
+  constructor(public readonly path: string, cause?: unknown) {
+    super(`corrupt JSON at ${path}`, { cause });
+    this.name = "CorruptJsonError";
+  }
+}
+
+export class StaleDesignError extends Error {
+  constructor(
+    public readonly currentRevision: string,
+    public readonly currentDesign: DesignDoc,
+  ) {
+    super("design replacement is based on a stale revision");
+    this.name = "StaleDesignError";
+  }
+}
+
+function parseJson(path: string): unknown | undefined {
   const text = readText(path);
-  if (text === null) return null;
+  if (text === null) return undefined;
   try {
     return JSON.parse(text);
-  } catch {
-    console.error(`[designer] corrupt json at ${path} — ignoring until fixed`);
-    return null;
+  } catch (error) {
+    throw new CorruptJsonError(path, error);
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isStoredDesign(value: unknown): boolean {
+  return isValidDesignBody(value);
+}
+
+function isStoredRegistry(value: unknown): boolean {
+  return isRecord(value) && Array.isArray(value.canvases);
+}
+
+function serializeDesign(doc: DesignDoc): string {
+  return JSON.stringify(doc, null, 2) + "\n";
+}
+
+function emptyDesign(): DesignDoc {
+  return { version: 1, boards: [], notes: [] };
 }
 
 // ---- registry ----
 export function loadRegistry(): Registry {
-  return normalizeRegistry(parseJson(registryFile()));
+  const raw = parseJson(registryFile());
+  if (raw !== undefined && !isStoredRegistry(raw)) throw new CorruptJsonError(registryFile());
+  return normalizeRegistry(raw);
 }
 
 export function saveRegistryRaw(reg: Registry): void {
@@ -115,13 +166,45 @@ export async function mutateRegistry<T>(
 
 // ---- design docs ----
 export function loadDesign(canvasId: string): DesignDoc {
-  return normalizeDesign(parseJson(designFile(canvasId)));
+  return loadDesignSnapshot(canvasId).design;
 }
 
 export async function saveDesign(canvasId: string, doc: DesignDoc): Promise<void> {
   return enqueue(() => {
-    atomicWrite(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
+    saveDesignRaw(canvasId, doc);
   });
+}
+
+/** Write a design while already holding the store queue. */
+export function saveDesignRaw(canvasId: string, doc: DesignDoc): string {
+  return atomicWrite(designFile(canvasId), serializeDesign(doc));
+}
+
+export interface DesignSnapshot {
+  design: DesignDoc;
+  revision: string;
+}
+
+/** Read and hash one exact on-disk version. Missing design files are empty. */
+export function loadDesignSnapshot(canvasId: string): DesignSnapshot {
+  const path = designFile(canvasId);
+  const rawText = readText(path);
+  if (rawText === null) {
+    const design = emptyDesign();
+    return { design, revision: revisionForDesign(design) };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch (error) {
+    throw new CorruptJsonError(path, error);
+  }
+  if (!isStoredDesign(raw)) throw new CorruptJsonError(path);
+  return { design: normalizeDesign(raw), revision: sha256(rawText) };
+}
+
+export function revisionForDesign(doc: DesignDoc): string {
+  return sha256(serializeDesign(doc));
 }
 
 /** Serialized design mutation. fn mutates the fresh doc IN PLACE — return
@@ -132,20 +215,37 @@ export async function mutateDesign<T>(
   canvasId: string,
   fn: (doc: DesignDoc) => T | Promise<T>
 ): Promise<T> {
+  const outcome = await mutateDesignWithRevision(canvasId, fn);
+  return outcome.result;
+}
+
+export async function mutateDesignWithRevision<T>(
+  canvasId: string,
+  fn: (doc: DesignDoc) => T | Promise<T>
+): Promise<{ result: T; revision: string }> {
   return enqueue(async () => {
     const doc = loadDesign(canvasId);
     const result = await fn(doc);
-    atomicWrite(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
+    const revision = saveDesignRaw(canvasId, doc);
     bumpUpdatedAt(canvasId);
-    return result;
+    return { result, revision };
   });
 }
 
 /** Wholesale-replace a canvas's design doc (serialized + bumps updatedAt). */
-export async function replaceDesign(canvasId: string, doc: DesignDoc): Promise<void> {
+export async function replaceDesign(
+  canvasId: string,
+  doc: DesignDoc,
+  expectedRevision?: string,
+): Promise<string> {
   return enqueue(() => {
-    atomicWrite(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
+    const current = loadDesignSnapshot(canvasId);
+    if (expectedRevision !== undefined && expectedRevision !== current.revision) {
+      throw new StaleDesignError(current.revision, current.design);
+    }
+    const revision = saveDesignRaw(canvasId, doc);
     bumpUpdatedAt(canvasId);
+    return revision;
   });
 }
 
@@ -164,16 +264,30 @@ export function boardPath(canvasId: string, file: string): string {
   return join(canvasDir(canvasId), "boards", safe);
 }
 
+function isRegularBoardFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch (error) {
+    if (isErrno(error, "ENOENT")) return false;
+    throw error;
+  }
+}
+
 export function boardExists(canvasId: string, file: string): boolean {
-  return existsSync(boardPath(canvasId, file));
+  return isRegularBoardFile(boardPath(canvasId, file));
 }
 
 export function readBoard(canvasId: string, file: string): string | null {
+  if (!isRegularBoardFile(boardPath(canvasId, file))) return null;
   return readText(boardPath(canvasId, file));
 }
 
 export function writeBoardFile(canvasId: string, file: string, body: string): void {
-  atomicWrite(boardPath(canvasId, file), body);
+  const safe = file.replace(/[\/\\]/g, "");
+  if (!safe || safe === "." || safe === ".." || safe.includes("\0")) {
+    throw new Error("invalid board file name");
+  }
+  atomicWrite(boardPath(canvasId, safe), body);
 }
 
 export function deleteCanvasDir(id: string): Promise<void> {
