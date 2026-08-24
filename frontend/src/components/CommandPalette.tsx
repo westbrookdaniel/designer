@@ -49,7 +49,7 @@ export default function CommandPalette({ designs }: { designs: DesignSummary[] }
                 <CommandItem key={design.id} value={`${design.name} open`} onSelect={() => openDesign(design.id)}>
                   <span className="size-2 rounded-full" style={{ backgroundColor: design.color }} />
                   <span className="flex-1 truncate">{design.name}</span>
-                  {design.pinned && <Star className="size-3.5 fill-current text-[#e8b84a]" />}
+                  {design.pinned && <Star className="size-3.5 fill-current text-pin" />}
                 </CommandItem>
               ))}
             </CommandGroup>

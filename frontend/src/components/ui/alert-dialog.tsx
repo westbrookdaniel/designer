@@ -10,12 +10,12 @@ const AlertDialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Portal>
-    <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[400] bg-[#0a0a0a99]" />
+    <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[400] bg-overlay" />
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
         "fixed left-1/2 top-[24vh] z-[401] w-[380px] max-w-[92vw] -translate-x-1/2",
-        "rounded-[14px] border border-[#383838] bg-panel p-5 shadow-[0_30px_90px_rgba(0,0,0,0.65)] outline-none",
+        "rounded-[14px] border border-edge-strong bg-panel p-5 shadow-[0_30px_90px_var(--shadow-strong)] outline-none",
         className
       )}
       {...props}
@@ -53,8 +53,8 @@ const AlertDialogAction = React.forwardRef<
     className={cn(
       "inline-flex h-7 items-center rounded-md border px-3 text-[12.5px]",
       danger
-        ? "border-[#4a2626] text-danger hover:bg-[#2d1a1a]"
-        : "border-[#1d2b3d] bg-[#16283d] text-[#cfe4ff] hover:bg-[#1a3050]",
+        ? "border-danger-edge text-danger hover:bg-danger-bg"
+        : "border-accent-bg bg-accent-bg2 text-accent-ink hover:bg-accent-bg3",
       className
     )}
     {...props}

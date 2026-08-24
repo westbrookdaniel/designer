@@ -14,7 +14,7 @@ const ScrollArea = React.forwardRef<
       orientation="vertical"
       className="flex w-2 touch-none select-none p-0.5 transition-colors"
     >
-      <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-[#3a3a3a]" />
+      <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-frame-edge" />
     </ScrollAreaPrimitive.Scrollbar>
   </ScrollAreaPrimitive.Root>
 ));

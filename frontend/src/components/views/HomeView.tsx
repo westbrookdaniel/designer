@@ -63,7 +63,7 @@ function Thumbnail({ design, row = false }: { design: DesignSummary; row?: boole
     ...design.boards,
     ...notes.map((note) => ({ x: note.x, y: note.y, w: note.w, h: 140 })),
   ];
-  if (!items.length) return <div className={cn("relative overflow-hidden bg-[#1b1b1b]", row ? "h-12 w-20" : "h-[130px] w-full")} />;
+  if (!items.length) return <div className={cn("relative overflow-hidden bg-thumb", row ? "h-12 w-20" : "h-[130px] w-full")} />;
 
   const minX = Math.min(...items.map((item) => item.x));
   const minY = Math.min(...items.map((item) => item.y));
@@ -78,11 +78,11 @@ function Thumbnail({ design, row = false }: { design: DesignSummary; row?: boole
   const offsetY = (boxHeight - height * scale) / 2;
 
   return (
-    <div className={cn("relative overflow-hidden bg-[#1b1b1b]", row ? "h-12 w-20" : "h-[130px] w-full")}>
+    <div className={cn("relative overflow-hidden bg-thumb", row ? "h-12 w-20" : "h-[130px] w-full")}>
       {design.boards.map((board) => (
         <span
           key={`${design.id}-${board.x}-${board.y}-${board.w}-${board.h}`}
-          className="absolute rounded-[2px] border border-[#d8d8d8] bg-[#f4f4f4] opacity-90 shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
+          className="absolute rounded-[2px] border border-thumb-edge bg-thumb-board opacity-90 shadow-[0_2px_8px_var(--shadow-thumb)]"
           style={{
             left: `calc(50% - ${boxWidth / 2}px + ${offsetX + (board.x - minX) * scale}px)`,
             top: offsetY + (board.y - minY) * scale,
@@ -95,7 +95,7 @@ function Thumbnail({ design, row = false }: { design: DesignSummary; row?: boole
         <span
           key={`${design.id}-note-${index}-${note.x}-${note.y}`}
           aria-hidden="true"
-          className="absolute rounded-[2px] border border-[#b59d23] opacity-95 shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+          className="absolute rounded-[2px] border border-thumb-note opacity-95 shadow-[0_2px_8px_var(--shadow-thumb)]"
           style={{
             left: `calc(50% - ${boxWidth / 2}px + ${offsetX + (note.x - minX) * scale}px)`,
             top: offsetY + (note.y - minY) * scale,
@@ -220,7 +220,7 @@ function ColorDialog({
             <button className="h-7 rounded-md border border-edge px-3 text-[12.5px] text-dim hover:text-ink">Cancel</button>
           </DialogClose>
           <button
-            className="h-7 rounded-md border border-[#1d2b3d] bg-[#16283d] px-3 text-[12.5px] text-[#cfe4ff] hover:bg-[#1a3050]"
+            className="h-7 rounded-md border border-accent-bg bg-accent-bg2 px-3 text-[12.5px] text-accent-ink hover:bg-accent-bg3"
             onClick={() => { if (design) void onSave(color); }}
           >
             Save color
@@ -242,7 +242,7 @@ function FavouriteButton({ design, onRefresh }: { design: DesignSummary; onRefre
     <button
       className={cn(
         "grid size-7 place-items-center rounded-md text-dimmer transition-opacity hover:bg-panel2 hover:text-ink focus-visible:opacity-100",
-        design.pinned ? "text-[#e8b84a] opacity-100" : "opacity-0 group-hover:opacity-100"
+        design.pinned ? "text-pin opacity-100" : "opacity-0 group-hover:opacity-100"
       )}
       title={design.pinned ? "Unfavourite" : "Favourite"}
       aria-label={design.pinned ? "Unfavourite" : "Favourite"}
@@ -360,7 +360,7 @@ export default function HomeView({ onOpenArchive }: { onOpenArchive: () => void 
           <div className="designer-home-spacer flex-1" />
           <button
             className="designer-home-search hidden h-7 w-[190px] items-center gap-2 rounded-md border border-edge bg-panel px-2.5 text-left text-[12px] text-dimmer hover:text-dim sm:flex"
-            style={{ border: "1px solid #3c3c3c" }}
+            style={{ border: "1px solid var(--color-edge-strong)" }}
             onClick={() => useUI.getState().setPaletteOpen(true)}
           >
             <Search className="size-3.5" />
@@ -403,7 +403,7 @@ export default function HomeView({ onOpenArchive }: { onOpenArchive: () => void 
                 const fromId = event.dataTransfer.getData("text/designer-design");
                 void reorder(fromId, design.id);
               }}
-              className={cn("group cursor-pointer overflow-hidden rounded-[10px] border border-edge bg-panel transition-colors hover:border-[#474747]", layout === "list" && "flex items-center gap-3 p-2")}
+              className={cn("group cursor-pointer overflow-hidden rounded-[10px] border border-edge bg-panel transition-colors hover:border-edge-hover", layout === "list" && "flex items-center gap-3 p-2")}
               onClick={(event) => {
                 if (event.target instanceof Element && event.target.closest("button, [role=menuitem]")) return;
                 open(design.id);
@@ -420,8 +420,8 @@ export default function HomeView({ onOpenArchive }: { onOpenArchive: () => void 
             </article>
           ))}
           <button
-            className={cn("grid min-h-[174px] place-items-center rounded-[10px] text-[13px] text-dim transition-colors hover:bg-[#1a2530] hover:text-ink", layout === "list" && "min-h-0 justify-start px-4 py-3")}
-            style={{ border: "1px dashed #3a3a3a" }}
+            className={cn("grid min-h-[174px] place-items-center rounded-[10px] text-[13px] text-dim transition-colors hover:bg-accent-tint hover:text-ink", layout === "list" && "min-h-0 justify-start px-4 py-3")}
+            style={{ border: "1px dashed var(--color-frame-edge)" }}
             onClick={() => { setRenameTarget(null); setPrompt("new"); }}
           >
             <span className="flex items-center gap-1.5"><Plus className="size-4" /> New design</span>
@@ -429,7 +429,7 @@ export default function HomeView({ onOpenArchive }: { onOpenArchive: () => void 
         </section>
 
       </div>
-      <button className="mt-8 flex w-fit self-end items-center gap-2 rounded-lg border border-edge bg-panel px-3 py-2.5 text-left hover:border-[#474747]" onClick={onOpenArchive}>
+      <button className="mt-8 flex w-fit self-end items-center gap-2 rounded-lg border border-edge bg-panel px-3 py-2.5 text-left hover:border-edge-hover" onClick={onOpenArchive}>
            <Archive className="size-4 text-dim" />
            <span className="text-[12.5px]">Archive</span>
       </button>

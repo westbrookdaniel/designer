@@ -16,7 +16,7 @@ const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        "z-[300] min-w-44 overflow-hidden rounded-[10px] border border-[#3c3c3c] bg-[#2a2a2a] p-1 text-[12.5px] text-ink shadow-[0_12px_36px_rgba(0,0,0,0.55)]",
+        "z-[300] min-w-44 overflow-hidden rounded-[10px] border border-edge-strong bg-panel2 p-1 text-[12.5px] text-ink shadow-[0_12px_36px_var(--shadow-strong)]",
         "data-[state=open]:animate-in data-[state=closed]:animate-out",
         className
       )}
@@ -33,8 +33,8 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-[highlighted]:bg-[#1d2b3d] data-[highlighted]:text-white",
-      danger && "text-danger data-[highlighted]:bg-[#2d1a1a] data-[highlighted]:text-danger",
+      "relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-[highlighted]:bg-accent-bg data-[highlighted]:text-accent-ink",
+      danger && "text-danger data-[highlighted]:bg-danger-bg data-[highlighted]:text-danger",
       className
     )}
     {...props}
@@ -49,7 +49,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-8 pr-2.5 outline-none data-[highlighted]:bg-[#1d2b3d] data-[highlighted]:text-white",
+      "relative flex cursor-pointer select-none items-center gap-2 rounded-md py-1.5 pl-8 pr-2.5 outline-none data-[highlighted]:bg-accent-bg data-[highlighted]:text-accent-ink",
       className
     )}
     {...props}
@@ -70,7 +70,7 @@ const DropdownMenuSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Separator
     ref={ref}
-    className={cn("-mx-1 my-1 h-px bg-[#3c3c3c]", className)}
+    className={cn("-mx-1 my-1 h-px bg-edge-strong", className)}
     {...props}
   />
 ));

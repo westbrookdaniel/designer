@@ -7,10 +7,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-panel2 text-ink hover:bg-[#333]",
+        default: "bg-panel2 text-ink hover:bg-panel3",
         ghost: "text-dim hover:bg-panel2 hover:text-ink",
-        accent: "border border-[#1d2b3d] bg-[#16283d] text-[#cfe4ff] hover:bg-[#1a3050]",
-        danger: "border border-[#4a2626] text-danger hover:bg-[#2d1a1a]",
+        accent: "border border-accent-bg bg-accent-bg2 text-accent-ink hover:bg-accent-bg3",
+        danger: "border border-danger-edge text-danger hover:bg-danger-bg",
         outline: "border border-edge text-dim hover:text-ink hover:bg-panel",
       },
       size: {

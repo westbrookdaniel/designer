@@ -13,7 +13,7 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn("fixed inset-0 z-[400] bg-[#0a0a0a99]", className)}
+    className={cn("fixed inset-0 z-[400] bg-overlay", className)}
     {...props}
   />
 ));
@@ -29,7 +29,7 @@ const DialogContent = React.forwardRef<
       ref={ref}
       className={cn(
         "fixed left-1/2 top-[24vh] z-[401] w-[380px] max-w-[92vw] -translate-x-1/2",
-        "rounded-[14px] border border-[#383838] bg-panel p-5 shadow-[0_30px_90px_rgba(0,0,0,0.65)] outline-none",
+        "rounded-[14px] border border-edge-strong bg-panel p-5 shadow-[0_30px_90px_var(--shadow-strong)] outline-none",
         className
       )}
       {...props}
@@ -99,7 +99,7 @@ export function PromptDialog(props: {
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
           }}
-          className="mt-4 w-full rounded-md border border-[#383838] bg-[#111] px-2.5 py-2 text-[13.5px] text-ink outline-none placeholder:text-dimmer focus:border-accent"
+          className="mt-4 w-full rounded-md border border-edge-strong bg-field px-2.5 py-2 text-[13.5px] text-ink outline-none placeholder:text-dimmer focus:border-accent"
         />
         <div className="mt-5 flex justify-end gap-2">
           <DialogClose asChild>
@@ -109,7 +109,7 @@ export function PromptDialog(props: {
           </DialogClose>
           <button
             onClick={submit}
-            className="h-7 rounded-md border border-[#1d2b3d] bg-[#16283d] px-3 text-[12.5px] text-[#cfe4ff] hover:bg-[#1a3050]"
+            className="h-7 rounded-md border border-accent-bg bg-accent-bg2 px-3 text-[12.5px] text-accent-ink hover:bg-accent-bg3"
           >
             {props.confirmLabel || "OK"}
           </button>

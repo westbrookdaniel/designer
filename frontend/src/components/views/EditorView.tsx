@@ -61,7 +61,7 @@ function LayersPanel({ layers, selectedId, selection, engine }: {
           <button
             className={cn(
               "flex h-[26px] w-full items-center gap-[7px] rounded-[7px] px-2 text-left text-[12.5px]",
-              selectedId === layer.id && !selection ? "bg-[#2b3d55] text-[#bcd9ff]" : "text-ink hover:bg-panel2",
+              selectedId === layer.id && !selection ? "bg-sel text-sel-ink" : "text-ink hover:bg-panel2",
             )}
             onClick={() => { engine?.select(layer.id); engine?.centerOn(layer.id); }}
           >
@@ -86,7 +86,7 @@ function LayersPanel({ layers, selectedId, selection, engine }: {
                 style={{ paddingLeft: 8 + node.depth * 14 }}
                 className={cn(
                   "flex h-[26px] w-full items-center gap-[7px] rounded-[7px] pr-2 text-left text-[12.5px]",
-                  active ? "bg-[#2b3d55] text-[#bcd9ff]" : "text-dim hover:bg-panel2 hover:text-ink",
+                  active ? "bg-sel text-sel-ink" : "text-dim hover:bg-panel2 hover:text-ink",
                 )}
                 onClick={() => engine?.selectElementByPath(layer.id, node.path)}
               >
@@ -100,7 +100,7 @@ function LayersPanel({ layers, selectedId, selection, engine }: {
                 ) : <span className="size-[14px] shrink-0" />}
                 <ElementIcon tag={node.tag} />
                 <span className="truncate">{node.name}</span>
-                <span className={cn("ml-auto shrink-0 font-mono text-[11px]", active ? "text-[#7ba3d0]" : "text-dimmer")}>{node.tag}</span>
+                <span className={cn("ml-auto shrink-0 font-mono text-[11px]", active ? "text-sel-dim" : "text-dimmer")}>{node.tag}</span>
               </button>
             );
           })}
@@ -124,9 +124,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Well({ children, active, muted }: { children: ReactNode; active?: boolean; muted?: boolean }) {
   return (
     <div className={cn(
-      "flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md bg-[#1a1a1a] px-[9px] text-[12.5px]",
+      "flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md bg-field px-[9px] text-[12.5px]",
       muted ? "text-dim" : "text-ink",
-      active && "bg-[#1b2430] shadow-[inset_0_0_0_1px_#4a7fb5]",
+      active && "bg-field-active shadow-[inset_0_0_0_1px_var(--color-field-ring)]",
     )}>
       {children}
     </div>
@@ -211,7 +211,7 @@ function Segmented({ value, options, onChange, grow }: {
   grow?: boolean;
 }) {
   return (
-    <div className={cn("flex h-[26px] gap-[2px] rounded-md bg-[#1a1a1a] p-[2px]", grow ? "flex-1" : "shrink-0")}>
+    <div className={cn("flex h-[26px] gap-[2px] rounded-md bg-field p-[2px]", grow ? "flex-1" : "shrink-0")}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -219,7 +219,7 @@ function Segmented({ value, options, onChange, grow }: {
           className={cn(
             "flex items-center justify-center rounded px-2 text-[11px]",
             grow && "flex-1",
-            value === option.value ? "bg-[#333] text-ink" : "text-dim hover:text-ink",
+            value === option.value ? "bg-panel3 text-ink" : "text-dim hover:text-ink",
           )}
         >
           {option.icon ?? option.label}
@@ -237,12 +237,12 @@ function ColourWell({ value, present, onChange, onClear }: {
 }) {
   return (
     <Well muted={!present}>
-      <span className="relative size-4 shrink-0 overflow-hidden rounded border border-[#3d3d3d]">
+      <span className="relative size-4 shrink-0 overflow-hidden rounded border border-edge-strong">
         <span
           className="absolute inset-0"
           style={present
             ? { background: value }
-            : { backgroundImage: "repeating-conic-gradient(#333 0 25%, #1a1a1a 0 50%)", backgroundSize: "8px 8px" }}
+            : { backgroundImage: "repeating-conic-gradient(var(--color-checker) 0 25%, var(--color-field) 0 50%)", backgroundSize: "8px 8px" }}
         />
         <input type="color" value={value} onChange={(event) => onChange(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
       </span>
@@ -303,7 +303,7 @@ function TextAreaField({ value, onCommit }: { value: string; onCommit: (value: s
           event.currentTarget.blur();
         }
       }}
-      className="min-h-[52px] w-full resize-none rounded-md bg-[#1a1a1a] px-[9px] py-[6px] text-[12.5px] leading-[1.45] text-ink outline-none"
+      className="min-h-[52px] w-full resize-none rounded-md bg-field px-[9px] py-[6px] text-[12.5px] leading-[1.45] text-ink outline-none"
     />
   );
 }
@@ -317,7 +317,7 @@ function PrefixField({ prefix, value, onCommit }: { prefix: string; value: numbe
     else setDraft(String(value));
   };
   return (
-    <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-md bg-[#1a1a1a] pl-[7px] pr-[5px] text-[12.5px]">
+    <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-md bg-field pl-[7px] pr-[5px] text-[12.5px]">
       <span className="shrink-0 text-[10.5px] text-dimmer">{prefix}</span>
       <input
         value={draft}
@@ -360,7 +360,7 @@ function SidesRow({ label, sides, onSet }: {
           title={split ? "Same on all sides" : "Set each side"}
           onClick={() => { if (split) onSet("all", sides.top); setSplit((current) => !current); }}
           className={cn(
-            "grid size-[26px] shrink-0 place-items-center rounded-md bg-[#1a1a1a]",
+            "grid size-[26px] shrink-0 place-items-center rounded-md bg-field",
             split ? "text-ink" : "text-dim hover:text-ink",
           )}
         >
@@ -514,7 +514,7 @@ function Inspector({ selection, engine, revealed, onReveal }: {
         {positioned && (
           <Row label="Offset">
             {SIDE_KEYS.map(([side, prefix]) => (
-              <div key={side} className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-md bg-[#1a1a1a] pl-[7px] pr-[5px] text-[12.5px]">
+              <div key={side} className="flex h-[26px] min-w-0 flex-1 items-center gap-1 rounded-md bg-field pl-[7px] pr-[5px] text-[12.5px]">
                 <span className="shrink-0 text-[10.5px] text-dimmer">{prefix}</span>
                 <OffsetInput value={styles.offsets[side]} onCommit={(value) => set(side, value || null)} />
               </div>
@@ -678,7 +678,7 @@ export default function EditorView({ designs }: { designs: DesignSummary[] }) {
   };
 
   return (
-    <div className="relative h-full overflow-hidden bg-[#151515]">
+    <div className="relative h-full overflow-hidden bg-canvas">
       <header className="designer-toolbar absolute left-3 top-3 z-20 flex h-9 w-max max-w-[calc(100vw-1.5rem)] items-center gap-1.5 rounded-[10px] border border-edge bg-panel/95 px-1.5 backdrop-blur">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -710,10 +710,10 @@ export default function EditorView({ designs }: { designs: DesignSummary[] }) {
         <ToolbarIcon className="designer-toolbar-icon designer-toolbar-fit" label="Fit to screen" disabled={!engine} onClick={() => engine?.fit()}><Maximize /></ToolbarIcon>
       </header>
       {snapshot.saveState === "error" && (
-        <div className="absolute left-1/2 top-3 z-40 flex max-w-[min(420px,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-[10px] border border-[#5a3535] bg-[#2a1b1b] px-3 py-2 text-[11px] text-[#ffb4b4] shadow-lg">
+        <div className="absolute left-1/2 top-3 z-40 flex max-w-[min(420px,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-[10px] border border-banner-edge bg-banner-bg px-3 py-2 text-[11px] text-banner-ink shadow-lg">
           <span className="min-w-0 flex-1">{snapshot.saveError ?? "Could not save design"}</span>
-          <Button variant="ghost" size="sm" className="shrink-0 text-[#ffb4b4]" onClick={() => engine?.retrySave()}>Retry</Button>
-          <Button variant="ghost" size="sm" className="shrink-0 text-[#ffb4b4]" onClick={() => engine?.reloadFromServer()}>Reload</Button>
+          <Button variant="ghost" size="sm" className="shrink-0 text-banner-ink" onClick={() => engine?.retrySave()}>Retry</Button>
+          <Button variant="ghost" size="sm" className="shrink-0 text-banner-ink" onClick={() => engine?.reloadFromServer()}>Reload</Button>
         </div>
       )}
       <DesignView designId={current.id} onEngine={setEngine} onSnapshot={setSnapshot} />

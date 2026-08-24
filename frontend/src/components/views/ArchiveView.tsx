@@ -39,7 +39,7 @@ export default function ArchiveView() {
     <main className="h-full overflow-auto bg-bg px-5 pb-10 pt-5 sm:px-8">
       <div>
         <header className="designer-page-header flex min-h-9 items-center gap-2">
-           <button className="flex items-center gap-1.5 text-ink hover:text-white" style={{ fontSize: "15px", lineHeight: "22.5px", fontWeight: 500 }} onClick={() => setView("home")}><ArrowLeft className="size-3.5" /> My Designs</button>
+           <button className="flex items-center gap-1.5 text-ink hover:text-accent" style={{ fontSize: "15px", lineHeight: "22.5px", fontWeight: 500 }} onClick={() => setView("home")}><ArrowLeft className="size-3.5" /> My Designs</button>
           <span className="text-dimmer">/</span>
           <h1 className="text-[15px] font-medium">Archive</h1>
           <div className="flex-1" />

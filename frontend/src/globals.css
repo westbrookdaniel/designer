@@ -1,15 +1,119 @@
 @import "tailwindcss";
 
 @theme {
+  /* Surfaces */
   --color-bg: #181818;
+  --color-canvas: #151515;
   --color-panel: #212121;
   --color-panel2: #2a2a2a;
+  --color-panel3: #333333;
+  --color-field: #1a1a1a;
+  --color-field-active: #1b2430;
+  --color-field-ring: #4a7fb5;
+
+  /* Lines */
   --color-edge: #2e2e2e;
+  --color-edge-strong: #3c3c3c;
+  --color-edge-hover: #474747;
+  --color-frame-edge: #3a3a3a;
+
+  /* Text */
   --color-ink: #e5e5e5;
   --color-dim: #8f8f8f;
   --color-dimmer: #5c5c5c;
+
+  /* Accent */
   --color-accent: #4a9eff;
+  --color-accent-bg: #1d2b3d;
+  --color-accent-bg2: #16283d;
+  --color-accent-bg3: #1a3050;
+  --color-accent-tint: #1a2530;
+  --color-accent-ink: #cfe4ff;
+  --color-sel: #2b3d55;
+  --color-sel-ink: #bcd9ff;
+  --color-sel-dim: #7ba3d0;
+
+  /* Danger */
   --color-danger: #ff6b6b;
+  --color-danger-bg: #2d1a1a;
+  --color-danger-edge: #4a2626;
+  --color-banner-bg: #2a1b1b;
+  --color-banner-edge: #5a3535;
+  --color-banner-ink: #ffb4b4;
+
+  /* Incidentals */
+  --color-overlay: #0a0a0a99;
+  --color-tooltip: #000000;
+  --color-tooltip-ink: #cccccc;
+  --color-pin: #e8b84a;
+  --color-thumb: #1b1b1b;
+  --color-thumb-board: #f4f4f4;
+  --color-thumb-edge: #d8d8d8;
+  --color-thumb-note: #b59d23;
+  --color-checker: #333333;
+}
+
+:root {
+  color-scheme: dark;
+  --shadow-strong: rgb(0 0 0 / 55%);
+  --shadow-note: rgb(0 0 0 / 35%);
+  --shadow-thumb: rgb(0 0 0 / 40%);
+}
+
+/* Light mode follows the system setting; there is no in-app toggle. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --color-bg: #f1f1f1;
+    --color-canvas: #e8e8e8;
+    --color-panel: #ffffff;
+    --color-panel2: #f0f0f0;
+    --color-panel3: #e3e3e3;
+    --color-field: #f3f3f4;
+    --color-field-active: #e6effd;
+    --color-field-ring: #7fadea;
+
+    --color-edge: #e2e2e2;
+    --color-edge-strong: #d4d4d4;
+    --color-edge-hover: #b8b8b8;
+    --color-frame-edge: #cdcdcd;
+
+    --color-ink: #1c1c1c;
+    --color-dim: #6b6b6b;
+    --color-dimmer: #9a9a9a;
+
+    --color-accent: #1b6ef3;
+    --color-accent-bg: #dbe8fd;
+    --color-accent-bg2: #e8f0fe;
+    --color-accent-bg3: #d5e4fc;
+    --color-accent-tint: #eef4fd;
+    --color-accent-ink: #0b4ba8;
+    --color-sel: #d6e6fb;
+    --color-sel-ink: #0d4f9e;
+    --color-sel-dim: #4a7fb5;
+
+    --color-danger: #c0392b;
+    --color-danger-bg: #fdeaea;
+    --color-danger-edge: #f0c4c4;
+    --color-banner-bg: #fdeaea;
+    --color-banner-edge: #efbcbc;
+    --color-banner-ink: #a32b2b;
+
+    --color-overlay: #1b1b1b40;
+    --color-tooltip: #2a2a2a;
+    --color-tooltip-ink: #ededed;
+    --color-pin: #b8862a;
+    --color-thumb: #e6e6e6;
+    --color-thumb-board: #ffffff;
+    --color-thumb-edge: #d8d8d8;
+    --color-thumb-note: #cfae2c;
+    --color-checker: #c9c9c9;
+
+    --shadow-strong: rgb(0 0 0 / 16%);
+    --shadow-note: rgb(0 0 0 / 14%);
+    --shadow-thumb: rgb(0 0 0 / 12%);
+  }
 }
 
 html {
@@ -48,7 +152,7 @@ button { border: 0; color: inherit; font: inherit; cursor: pointer; }
 }
 [data-radix-menu-content]:focus-visible {
   outline: none;
-  box-shadow: 0 12px 36px rgb(0 0 0 / 55%);
+  box-shadow: 0 12px 36px var(--shadow-strong);
 }
 .command-search-input:focus-visible {
   outline: none;
@@ -66,7 +170,7 @@ select:focus {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background-color: #151515;
+  background-color: var(--color-canvas);
 }
 .designer-viewport.panning { cursor: grabbing; }
 .designer-world {
@@ -132,7 +236,7 @@ select:focus {
 .designer-frame::after {
   position: absolute;
   inset: -1px;
-  border: 1px solid #3a3a3a;
+  border: 1px solid var(--color-frame-edge);
   content: "";
   pointer-events: none;
 }
@@ -145,7 +249,7 @@ select:focus {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+  box-shadow: 0 4px 16px var(--shadow-note);
   cursor: grab;
 }
 .designer-note.selected { outline: 2px solid var(--color-accent); outline-offset: 1px; }
