@@ -25,7 +25,7 @@ const CommandInput = React.forwardRef<
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
-        "flex h-6 w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-dimmer",
+        "command-search-input flex h-6 w-full bg-transparent text-[15px] text-ink outline-none placeholder:text-dimmer",
         className
       )}
       {...props}
@@ -40,7 +40,7 @@ const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.List
     ref={ref}
-    className={cn("max-h-[380px] overflow-y-auto overflow-x-hidden py-1.5", className)}
+    className={cn("max-h-[380px] overflow-y-auto overflow-x-hidden py-2", className)}
     {...props}
   />
 ));
@@ -61,7 +61,7 @@ const CommandGroup = React.forwardRef<
   <CommandPrimitive.Group
     ref={ref}
     className={cn(
-      "overflow-hidden text-ink [&_[cmdk-group-heading]]:px-4 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-dimmer",
+      "overflow-hidden text-ink [&_[cmdk-group-heading]]:px-4 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:text-dimmer",
       className
     )}
     {...props}
@@ -76,7 +76,7 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-2.5 rounded-md px-4 py-2 text-[13.5px] outline-none data-[selected=true]:bg-[#1d2b3d] [&_svg]:size-3.5 [&_svg]:shrink-0",
+      "relative flex cursor-pointer select-none items-center gap-2.5 px-4 py-2.5 text-[13.5px] outline-none data-[selected=true]:bg-[#1d2b3d] [&_svg]:size-3.5 [&_svg]:shrink-0",
       className
     )}
     {...props}
@@ -100,7 +100,7 @@ export function CommandPalette(props: {
 }) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="top-[15vh] w-[600px] translate-x-[-50%] overflow-hidden p-0">
+      <DialogContent showClose={false} className="top-[15vh] w-[600px] translate-x-[-50%] overflow-hidden p-0">
         <Command
           className="[&_[cmdk-group-heading]]:px-4 [&_[cmdk-group-heading]]:text-dimmer"
           shouldFilter

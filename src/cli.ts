@@ -1,13 +1,13 @@
-import { setProjectRoot, loadRegistry, loadDesign } from "./store";
-import { defaultCanvasId } from "./canvases";
-import { uid, type DesignDoc } from "./schema";
+import { setProjectRoot, loadRegistry, loadLayout } from "./store";
+import { defaultDesignId } from "./designs";
+import { uid, type LayoutDoc } from "./schema";
 import { serve } from "./server";
 
 setProjectRoot(process.cwd());
 
 const [, , cmd, ...rest] = process.argv;
 
-const VALUE_FLAGS = new Set(["w", "h", "x", "y", "c", "canvas", "port", "url"]);
+const VALUE_FLAGS = new Set(["w", "h", "x", "y", "d", "design", "port", "url"]);
 type Flags = Record<string, string | boolean>;
 
 function parseArgs(args: string[]): { flags: Flags; positionals: string[] } {
@@ -46,21 +46,21 @@ function parseFlags(args: string[]): Flags {
   return parseArgs(args).flags;
 }
 
-function resolveCanvas(flags: Flags): string {
-  const target = flags.c ?? flags.canvas;
+function resolveDesign(flags: Flags): string {
+  const target = flags.d ?? flags.design;
   if (typeof target === "string" && target) {
-    const canvases = loadRegistry().canvases;
-    const matches = canvases.filter((canvas) => canvas.id === target || canvas.name === target);
+    const designs = loadRegistry().designs;
+    const matches = designs.filter((design) => design.id === target || design.name === target);
     if (matches.length !== 1) {
-      console.error(`no such canvas: ${target}`);
-      console.error(`available: ${canvases.map((c) => `${c.id} (${c.name})`).join(", ") || "(none)"}`);
+      console.error(`no such design: ${target}`);
+      console.error(`available: ${designs.map((c) => `${c.id} (${c.name})`).join(", ") || "(none)"}`);
       process.exit(1);
     }
     return matches[0].id;
   }
-  const id = defaultCanvasId();
+  const id = defaultDesignId();
   if (!id) {
-    console.error("no canvases yet — run `designer serve` once to scaffold");
+    console.error("no designs yet — run `designer serve` once to scaffold");
     process.exit(1);
   }
   return id;
@@ -85,17 +85,17 @@ async function serverRequest<T>(flags: Flags, path: string, init?: RequestInit):
   return await response.json() as T;
 }
 
-async function resolveServerCanvas(flags: Flags): Promise<string> {
-  const registry = await serverRequest<{ canvases: Array<{ id: string; name: string; archived: boolean; order: number }> }>(flags, "/api/registry");
-  const target = flags.c ?? flags.canvas;
+async function resolveServerDesign(flags: Flags): Promise<string> {
+  const registry = await serverRequest<{ designs: Array<{ id: string; name: string; archived: boolean; order: number }> }>(flags, "/api/registry");
+  const target = flags.d ?? flags.design;
   if (typeof target === "string" && target) {
-    const matches = registry.canvases.filter((canvas) => canvas.id === target || canvas.name === target);
-    if (matches.length !== 1) throw new Error(`no such canvas: ${target}`);
+    const matches = registry.designs.filter((design) => design.id === target || design.name === target);
+    if (matches.length !== 1) throw new Error(`no such design: ${target}`);
     return matches[0].id;
   }
-  const canvas = registry.canvases.filter((item) => !item.archived).sort((a, b) => a.order - b.order)[0];
-  if (!canvas) throw new Error("no canvases yet — run `designer serve` once to scaffold");
-  return canvas.id;
+  const design = registry.designs.filter((item) => !item.archived).sort((a, b) => a.order - b.order)[0];
+  if (!design) throw new Error("no designs yet — run `designer serve` once to scaffold");
+  return design.id;
 }
 
 function numberFlag(flags: Flags, key: string, fallback: number): number {
@@ -111,20 +111,20 @@ A local design tool for collaborating with AI agents on UI mockups.
 
 # mental model
 
-- a project is a folder containing registry.json + canvases/<id>/{design.json, boards/*.html}
-- each canvas is an infinite board of artboards (self-contained HTML files rendered as iframes)
-- design.json stores canvas layout (x/y/w/h per board) and all sticky notes
+- a project is a folder containing registry.json + designs/<id>/{layout.json, boards/*.html}
+- each design is an infinite canvas of artboards (self-contained HTML files rendered as iframes)
+- layout.json stores board placement (x/y/w/h per board) and all sticky notes
 - if the server is running, edits to board files hot-reload instantly in the browser
 - coordinates: x grows right, y grows down. the canvas is infinite
-- run commands from the project directory (a sample canvas is scaffolded on first serve)
+- run commands from the project directory (a sample design is scaffolded on first serve)
 
 # typical agent workflow
 
-1. designer canvases               # see what canvases exist
-2. designer state -c <canvas>      # read boards, notes, and positions
-3. edit canvases/<id>/boards/<file>.html    # full standalone HTML
-4. designer new "Pricing" --w 1200 --h 800 -c <canvas>
-5. designer note "CTA should feel calmer" -c <canvas>
+1. designer designs                # see what designs exist
+2. designer state -d <design>      # read boards, notes, and positions
+3. edit designs/<id>/boards/<file>.html    # full standalone HTML
+4. designer new "Pricing" --w 1200 --h 800 -d <design>
+5. designer note "CTA should feel calmer" -d <design>
 6. designer list                   # verify your changes landed
 
 the user usually keeps 'designer serve --open' running in another terminal;
@@ -133,18 +133,18 @@ structured mutations go through that server and board-file edits appear live on 
 # commands
 
 serve [--open] [--port N]        start the app at http://localhost:4517.
-                                  ⌘K = command palette, My Designs = manage canvases.
-                                  / = canvas list, /canvas/<id> = editor, /archive = archive.
+                                  ⌘K = command palette, My Designs = manage designs.
+                                  / = design list, /design/<id> = editor, /archive = archive.
 
-canvases                         list all canvases (pinned/archived status)
+designs                          list all designs (pinned/archived status)
 
 new <name> [--w N] [--h N]       create an artboard through the running server
-note "<text>" [--x N --y N]      leave a sticky note in the target canvas
+note "<text>" [--x N --y N]      leave a sticky note in the target design
 list                             compact summary of boards + notes
-state                            print the full design.json of the target canvas
+state                            print the full layout.json of the target design
 
-all commands accept -c <canvas-id-or-name> to pick the canvas
-(defaults to the first non-archived canvas); mutations require the server.
+all commands accept -d <design-id-or-name> to pick the design
+(defaults to the first non-archived design); mutations require the server.
 mutating commands accept --url URL or DESIGNER_URL when the server uses a custom port.
 
 upgrade                          pull latest from origin into ~/.designer and rebuild.
@@ -159,10 +159,10 @@ installs to ~/.designer and puts the binary on your PATH.
 
 - board files must be complete HTML documents: doctype, <style>/<script> inline,
   no external build step. system fonts or CDN links are fine.
-- structured canvas mutations go through the running server or the CLI; do not
-  edit design.json directly while the server is running.
+- structured layout mutations go through the running server or the CLI; do not
+  edit layout.json directly while the server is running.
 - note text preserves newlines. use them for multi-point feedback.
-- deleting a board from design.json does NOT delete its html file.`;
+- deleting a board from layout.json does NOT delete its html file.`;
 
 const UPGRADE_INSTRUCTIONS = `designer upgrade — manual steps
 
@@ -196,13 +196,13 @@ async function main(): Promise<void> {
       break;
     }
 
-    case "canvases": {
+    case "designs": {
       const reg = loadRegistry();
-      for (const c of [...reg.canvases].sort((a, b) => a.order - b.order)) {
+      for (const c of [...reg.designs].sort((a, b) => a.order - b.order)) {
         const tags = [c.pinned ? "★ pinned" : "", c.archived ? "archived" : ""].filter(Boolean).join(", ");
         console.log(`${c.id.padEnd(18)} ${c.name.padEnd(24)} ${tags}`);
       }
-      if (!reg.canvases.length) console.log("(no canvases)");
+      if (!reg.designs.length) console.log("(no designs)");
       break;
     }
 
@@ -210,18 +210,18 @@ async function main(): Promise<void> {
       const { flags, positionals } = parseArgs(rest);
       const name = positionals.join(" ");
       if (!name) {
-        console.error("usage: designer new <name> [--w N] [--h N] [-c canvas]");
+        console.error("usage: designer new <name> [--w N] [--h N] [-d design]");
         process.exit(1);
       }
-      const cid = await resolveServerCanvas(flags);
-      const result = await serverRequest<{ file: string; board?: { w: number; h: number; name: string } }>(flags, `/api/board?canvas=${encodeURIComponent(cid)}`, {
+      const cid = await resolveServerDesign(flags);
+      const result = await serverRequest<{ file: string; board?: { w: number; h: number; name: string } }>(flags, `/api/board?design=${encodeURIComponent(cid)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name, w: numberFlag(flags, "w", 1440), h: numberFlag(flags, "h", 900) }),
       });
       const width = result.board?.w ?? numberFlag(flags, "w", 1440);
       const height = result.board?.h ?? numberFlag(flags, "h", 900);
-      console.log(`board "${result.board?.name ?? name}" → canvases/${cid}/boards/${result.file} (${width}×${height})`);
+      console.log(`board "${result.board?.name ?? name}" → designs/${cid}/boards/${result.file} (${width}×${height})`);
       break;
     }
 
@@ -229,11 +229,11 @@ async function main(): Promise<void> {
       const { flags, positionals } = parseArgs(rest);
       const text = positionals.join(" ");
       if (!text) {
-        console.error('usage: designer note "text" [--x N --y N] [-c canvas]');
+        console.error('usage: designer note "text" [--x N --y N] [-d design]');
         process.exit(1);
       }
-      const cid = await resolveServerCanvas(flags);
-      const doc = await serverRequest<DesignDoc>(flags, `/api/design?canvas=${encodeURIComponent(cid)}`);
+      const cid = await resolveServerDesign(flags);
+      const doc = await serverRequest<LayoutDoc>(flags, `/api/layout?design=${encodeURIComponent(cid)}`);
       const maxX = doc.boards.reduce((m, b) => Math.max(m, b.x + b.w), 0);
       const note = {
         id: uid("note"),
@@ -242,7 +242,7 @@ async function main(): Promise<void> {
         w: 240,
         text,
       };
-      await serverRequest(flags, `/api/design/operations?canvas=${encodeURIComponent(cid)}`, {
+      await serverRequest(flags, `/api/layout/operations?design=${encodeURIComponent(cid)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ operations: [{ type: "add-note", note }] }),
@@ -253,9 +253,9 @@ async function main(): Promise<void> {
 
     case "list": {
       const flags = parseFlags(rest);
-      const cid = resolveCanvas(flags);
-      const doc = loadDesign(cid);
-      console.log(`canvas: ${cid}`);
+      const cid = resolveDesign(flags);
+      const doc = loadLayout(cid);
+      console.log(`design: ${cid}`);
       for (const b of doc.boards)
         console.log(`board  ${b.name.padEnd(20)} boards/${b.file}  (${b.w}×${b.h} @ ${b.x},${b.y})`);
       for (const n of doc.notes)
@@ -266,7 +266,7 @@ async function main(): Promise<void> {
 
     case "state": {
       const flags = parseFlags(rest);
-      console.log(JSON.stringify(loadDesign(resolveCanvas(flags)), null, 2));
+      console.log(JSON.stringify(loadLayout(resolveDesign(flags)), null, 2));
       break;
     }
 

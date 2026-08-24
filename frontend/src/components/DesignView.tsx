@@ -1,15 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { EngineSnapshot } from "../engine";
-import { CanvasEngine } from "../engine";
+import { DesignEngine } from "../engine";
 
-export default function CanvasView({
-  canvasId,
+export default function DesignView({
+  designId,
   onEngine,
   onSnapshot,
 }: {
-  canvasId: string;
-  onEngine: (engine: CanvasEngine | null) => void;
+  designId: string;
+  onEngine: (engine: DesignEngine | null) => void;
   onSnapshot: (snapshot: EngineSnapshot) => void;
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -18,8 +18,8 @@ export default function CanvasView({
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const engine = new CanvasEngine(viewport, {
-      canvasId,
+    const engine = new DesignEngine(viewport, {
+      designId,
       onSnapshot,
       onPersisted: () => {
         void queryClient.invalidateQueries({ queryKey: ["registry"] });
@@ -31,7 +31,7 @@ export default function CanvasView({
       engine.destroy();
       onEngine(null);
     };
-  }, [canvasId, onEngine, onSnapshot, queryClient]);
+  }, [designId, onEngine, onSnapshot, queryClient]);
 
   return <div ref={viewportRef} className="designer-viewport" />;
 }

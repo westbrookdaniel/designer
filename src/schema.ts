@@ -1,4 +1,4 @@
-// Types + runtime validation. Agents hand-edit design.json and registry.json,
+// Types + runtime validation. Agents hand-edit layout.json and registry.json,
 // so every load passes through normalize*.
 
 export interface Board {
@@ -20,13 +20,13 @@ export interface Note {
   color?: string;
 }
 
-export interface DesignDoc {
+export interface LayoutDoc {
   version: 1;
   boards: Board[];
   notes: Note[];
 }
 
-export interface CanvasMeta {
+export interface DesignMeta {
   id: string;
   name: string;
   color: string;
@@ -39,10 +39,10 @@ export interface CanvasMeta {
 
 export interface Registry {
   version: 1;
-  canvases: CanvasMeta[];
+  designs: DesignMeta[];
 }
 
-export const CANVAS_COLORS = ["#4a9eff", "#7ee787", "#e8a33d", "#c678dd", "#ff8fa3", "#5fd4d0"];
+export const DESIGN_COLORS = ["#4a9eff", "#7ee787", "#e8a33d", "#c678dd", "#ff8fa3", "#5fd4d0"];
 export const NOTE_COLORS = ["#fde047", "#86efac", "#93c5fd", "#f9a8d4", "#fdba74"];
 
 export function uid(prefix: string): string {
@@ -71,8 +71,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** Coerce unknown input into a valid DesignDoc. Never throws. */
-export function normalizeDesign(raw: unknown): DesignDoc {
+/** Coerce unknown input into a valid LayoutDoc. Never throws. */
+export function normalizeLayout(raw: unknown): LayoutDoc {
   const record = isRecord(raw) ? raw : null;
   const boards: unknown[] = Array.isArray(record?.boards) ? record.boards : [];
   const notes: unknown[] = Array.isArray(record?.notes) ? record.notes : [];
@@ -105,7 +105,7 @@ export function normalizeDesign(raw: unknown): DesignDoc {
 }
 
 /** Validate a doc coming in over PUT — stricter than normalize. */
-export function isValidDesignBody(raw: unknown): boolean {
+export function isValidLayoutBody(raw: unknown): boolean {
   if (!isRecord(raw) || !Array.isArray(raw.boards) || !Array.isArray(raw.notes)) return false;
   return (
     raw.boards.every((board) => isRecord(board) &&
@@ -129,20 +129,20 @@ export function isValidDesignBody(raw: unknown): boolean {
 /** Coerce unknown input into a valid Registry. Never throws. */
 export function normalizeRegistry(raw: unknown): Registry {
   const record = isRecord(raw) ? raw : null;
-  const canvases: unknown[] = Array.isArray(record?.canvases) ? record.canvases : [];
+  const designs: unknown[] = Array.isArray(record?.designs) ? record.designs : [];
   return {
     version: 1,
-    canvases: canvases.map((value, i) => {
-      const canvas = isRecord(value) ? value : {};
+    designs: designs.map((value, i) => {
+      const design = isRecord(value) ? value : {};
       return {
-        id: str(canvas.id, `canvas_${i}`),
-        name: str(canvas.name, `Canvas ${i + 1}`),
-        color: str(canvas.color, CANVAS_COLORS[i % CANVAS_COLORS.length]),
-        pinned: canvas.pinned === true,
-        archived: canvas.archived === true,
-        order: num(canvas.order, i),
-        createdAt: num(canvas.createdAt, Date.now()),
-        updatedAt: num(canvas.updatedAt, Date.now()),
+        id: str(design.id, `design_${i}`),
+        name: str(design.name, `Design ${i + 1}`),
+        color: str(design.color, DESIGN_COLORS[i % DESIGN_COLORS.length]),
+        pinned: design.pinned === true,
+        archived: design.archived === true,
+        order: num(design.order, i),
+        createdAt: num(design.createdAt, Date.now()),
+        updatedAt: num(design.updatedAt, Date.now()),
       };
     }).filter((c) => /^[a-z0-9-]+$/.test(c.id)),
   };

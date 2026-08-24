@@ -41,13 +41,13 @@ afterAll(async () => {
 
 describe("cli", () => {
   test("mutations use the server and accept flexible flag forms", async () => {
-    const board = await runCli("new", "--w=1200", "--h", "800", "Pricing", "-c", "Getting started", "--url", url);
+    const board = await runCli("new", "--w=1200", "--h", "800", "Pricing", "-d", "Getting started", "--url", url);
     expect(board.code).toBe(0);
 
-    const note = await runCli("note", "--x", "0", "--y=0", "Zero", "position", "-c", "getting-started", "--url", url);
+    const note = await runCli("note", "--x", "0", "--y=0", "Zero", "position", "-d", "getting-started", "--url", url);
     expect(note.code).toBe(0);
 
-    const design = await (await fetch(`${url}/api/design?canvas=getting-started`)).json();
+    const design = await (await fetch(`${url}/api/layout?design=getting-started`)).json();
     expect(design.boards[0].w).toBe(1200);
     expect(design.notes.some((item: { text: string; x: number; y: number }) => item.text === "Zero position" && item.x === 0 && item.y === 0)).toBe(true);
   });

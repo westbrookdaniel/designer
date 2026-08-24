@@ -7,12 +7,12 @@ import { join } from "node:path";
 import {
   setProjectRoot,
   loadRegistry,
-  loadDesign,
-  saveDesign,
-  mutateDesign,
+  loadLayout,
+  saveLayout,
+  mutateLayout,
   mutateRegistry,
   registryFile,
-  designFile,
+  layoutFile,
   changedExternally,
   boardExists,
   writeBoardFile,
@@ -20,18 +20,18 @@ import {
 
 function newProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "designer-store-"));
-  mkdirSync(join(dir, "canvases", "main"), { recursive: true });
+  mkdirSync(join(dir, "designs", "main"), { recursive: true });
   writeFileSync(
     join(dir, "registry.json"),
     JSON.stringify({
       version: 1,
-      canvases: [
+      designs: [
         { id: "main", name: "Main", color: "#4a9eff", pinned: false, archived: false, order: 0, createdAt: 1, updatedAt: 1 },
       ],
     })
   );
   writeFileSync(
-    join(dir, "canvases", "main", "design.json"),
+    join(dir, "designs", "main", "layout.json"),
     JSON.stringify({ version: 1, boards: [{ id: "b1", name: "A", file: "a.html", x: 0, y: 0, w: 100, h: 100 }], notes: [] })
   );
   setProjectRoot(dir);
@@ -41,19 +41,19 @@ function newProject(): string {
 describe("store", () => {
   beforeEach(() => newProject());
 
-  test("loadDesign rejects corrupt json instead of returning empty data", () => {
-    writeFileSync(designFile("main"), "{not json!!");
-    expect(() => loadDesign("main")).toThrow();
-    expect(readFileSync(designFile("main"), "utf8")).toBe("{not json!!");
+  test("loadLayout rejects corrupt json instead of returning empty data", () => {
+    writeFileSync(layoutFile("main"), "{not json!!");
+    expect(() => loadLayout("main")).toThrow();
+    expect(readFileSync(layoutFile("main"), "utf8")).toBe("{not json!!");
   });
 
-  test("loadDesign rejects valid JSON with the wrong document shape", () => {
-    writeFileSync(designFile("main"), "null");
-    expect(() => loadDesign("main")).toThrow();
-    writeFileSync(designFile("main"), JSON.stringify({ boards: [], notes: "wrong" }));
-    expect(() => loadDesign("main")).toThrow();
-    writeFileSync(designFile("main"), JSON.stringify({ boards: [{ file: "a.html" }], notes: [] }));
-    expect(() => loadDesign("main")).toThrow();
+  test("loadLayout rejects valid JSON with the wrong document shape", () => {
+    writeFileSync(layoutFile("main"), "null");
+    expect(() => loadLayout("main")).toThrow();
+    writeFileSync(layoutFile("main"), JSON.stringify({ boards: [], notes: "wrong" }));
+    expect(() => loadLayout("main")).toThrow();
+    writeFileSync(layoutFile("main"), JSON.stringify({ boards: [{ file: "a.html" }], notes: [] }));
+    expect(() => loadLayout("main")).toThrow();
   });
 
   test("loadRegistry rejects valid JSON with the wrong registry shape", () => {
@@ -61,23 +61,23 @@ describe("store", () => {
     expect(() => loadRegistry()).toThrow();
   });
 
-  test("saveDesign writes atomically and leaves no tmp files behind", async () => {
-    await saveDesign("main", { version: 1, boards: [], notes: [] });
-    const raw = readFileSync(designFile("main"), "utf8");
+  test("saveLayout writes atomically and leaves no tmp files behind", async () => {
+    await saveLayout("main", { version: 1, boards: [], notes: [] });
+    const raw = readFileSync(layoutFile("main"), "utf8");
     expect(JSON.parse(raw).boards).toEqual([]);
-    expect(existsSync(designFile("main") + ".tmp-" + process.pid)).toBe(false);
+    expect(existsSync(layoutFile("main") + ".tmp-" + process.pid)).toBe(false);
   });
 
-  test("mutateDesign serializes read-modify-write (no lost updates)", async () => {
+  test("mutateLayout serializes read-modify-write (no lost updates)", async () => {
     // fire 50 concurrent appends; every mutation must see the previous one
     await Promise.all(
       Array.from({ length: 50 }, (_, i) =>
-        mutateDesign("main", (doc) => {
+        mutateLayout("main", (doc) => {
           doc.notes.push({ id: `n${i}`, x: i, y: 0, text: String(i) });
         })
       )
     );
-    const doc = loadDesign("main");
+    const doc = loadLayout("main");
     expect(doc.notes).toHaveLength(50);
     expect(new Set(doc.notes.map((n) => n.id)).size).toBe(50);
   });
@@ -86,19 +86,19 @@ describe("store", () => {
     await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
         mutateRegistry((reg) => {
-          reg.canvases.push({
+          reg.designs.push({
             id: `c${i}`, name: `C${i}`, color: "#fff", pinned: false, archived: false,
             order: i, createdAt: 1, updatedAt: 1,
           });
         })
       )
     );
-    expect(loadRegistry().canvases).toHaveLength(21);
+    expect(loadRegistry().designs).toHaveLength(21);
   });
 
   test("changedExternally distinguishes self-writes from external edits", async () => {
-    const path = designFile("main");
-    await saveDesign("main", { version: 1, boards: [], notes: [] });
+    const path = layoutFile("main");
+    await saveLayout("main", { version: 1, boards: [], notes: [] });
     expect(changedExternally(path)).toBe(false); // we wrote it
 
     // external touch with identical bytes → not a real change

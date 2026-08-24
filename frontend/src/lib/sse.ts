@@ -4,8 +4,8 @@
 import { SESSION } from "./api";
 
 export type ServerEvent =
-  | { type: "design"; canvas: string; origin?: string }
-  | { type: "board"; canvas: string; file: string; origin?: string }
+  | { type: "layout"; design: string; origin?: string }
+  | { type: "board"; design: string; file: string; origin?: string }
   | { type: "registry"; origin?: string }
   | { type: "resync" };
 

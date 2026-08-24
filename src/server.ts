@@ -2,25 +2,28 @@ import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import index from "../frontend/index.html";
 import {
-  canvasesDir,
-  loadDesignSnapshot,
+  designsDir,
+  loadLayoutSnapshot,
   readBoard,
   boardExists,
   setProjectRoot,
-  replaceDesign,
-  mutateDesignWithRevision,
-  StaleDesignError,
+  replaceLayout,
+  mutateLayoutWithRevision,
+  runExclusive,
+  writeBoardFile,
+  StaleLayoutError,
   CorruptJsonError,
 } from "./store";
-import * as canvases from "./canvases";
+import * as designs from "./designs";
 import { scaffoldIfMissing } from "./scaffold";
 import { startWatcher, type WatchEvent, type WatchHandle } from "./watch";
-import { isValidDesignBody, normalizeDesign } from "./schema";
+import { isValidLayoutBody, normalizeLayout } from "./schema";
+import { loadHistory, saveHistory } from "./history";
 import {
-  applyDesignOperations,
-  InvalidDesignOperationError,
-  parseDesignOperations,
-} from "./design-ops";
+  applyLayoutOperations,
+  InvalidLayoutOperationError,
+  parseLayoutOperations,
+} from "./layout-ops";
 
 const DEFAULT_PORT = 4517;
 
@@ -84,24 +87,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-type RequiredCanvas = { id: string } | { response: Response };
+type RequiredDesign = { id: string } | { response: Response };
 
-/** Canvas param is mandatory on mutating routes. An invalid supplied id is a
+/** Design param is mandatory on mutating routes. An invalid supplied id is a
  *  not-found error, not a request missing its required parameter. */
-function requireCanvas(url: URL): RequiredCanvas {
-  if (!url.searchParams.has("canvas")) return { response: err(400, "explicit ?canvas= required") };
-  const id = url.searchParams.get("canvas");
-  if (!id || !canvases.canvasExists(id)) return { response: err(404, "no such canvas") };
+function requireDesign(url: URL): RequiredDesign {
+  if (!url.searchParams.has("design")) return { response: err(400, "explicit ?design= required") };
+  const id = url.searchParams.get("design");
+  if (!id || !designs.designExists(id)) return { response: err(404, "no such design") };
   return { id };
 }
 
-/** Reads may fall back to the first non-archived canvas. */
-function resolveCanvas(url: URL): string | null {
-  if (url.searchParams.has("canvas")) {
-    const explicit = url.searchParams.get("canvas");
-    return explicit && canvases.canvasExists(explicit) ? explicit : null;
+/** Reads may fall back to the first non-archived design. */
+function resolveDesign(url: URL): string | null {
+  if (url.searchParams.has("design")) {
+    const explicit = url.searchParams.get("design");
+    return explicit && designs.designExists(explicit) ? explicit : null;
   }
-  return canvases.defaultCanvasId();
+  return designs.defaultDesignId();
 }
 
 function etag(revision: string): string {
@@ -184,9 +187,9 @@ function escapeHtml(value: string): string {
   })[character] ?? character);
 }
 
-function serveBoard(canvasId: string, file: string): Response {
-  if (!boardExists(canvasId, file)) return notFoundBoardPage(`boards/${file}`);
-  let html = readBoard(canvasId, file) ?? "";
+function serveBoard(designId: string, file: string): Response {
+  if (!boardExists(designId, file)) return notFoundBoardPage(`boards/${file}`);
+  let html = readBoard(designId, file) ?? "";
   const safeFile = JSON.stringify(file.replace(/[\/\\]/g, "")).replace(/</g, "\\u003c");
   const script = `<script data-designer>${WHEEL_FORWARDER.replace("__BOARD_FILE__", safeFile)}</script>`;
   html = html.includes("</body>") ? html.replace(/<\/body>/i, script + "</body>") : html + script;
@@ -213,46 +216,46 @@ const routes: Route[] = [
     });
   }],
 
-  ["GET", /^\/api\/registry$/, () => json({ version: 1, canvases: canvases.getRegistryWithSummaries() })],
+  ["GET", /^\/api\/registry$/, () => json({ version: 1, designs: designs.getRegistryWithSummaries() })],
 
-  ["POST", /^\/api\/canvases$/, async ({ req }) => {
+  ["POST", /^\/api\/designs$/, async ({ req }) => {
     const b = await body(req);
     const requestBody: Record<string, unknown> = isRecord(b) ? b : {};
     const name = String(requestBody.name || "").trim().slice(0, 60);
     if (!name) return err(400, "name required");
-    const canvas = await canvases.createCanvas(name, requestOrigin(req));
-    return json({ ok: true, canvas });
+    const design = await designs.createDesign(name, requestOrigin(req));
+    return json({ ok: true, design });
   }],
 
-  ["PATCH", /^\/api\/canvas\/([^\/]+)$/, async ({ req, params }) => {
+  ["PATCH", /^\/api\/design\/([^\/]+)$/, async ({ req, params }) => {
     const b = await body(req);
     if (!isRecord(b)) return err(400, "invalid body");
-    const meta = await canvases.patchCanvas(params[0], b, requestOrigin(req));
-    if (!meta) return err(404, "no such canvas");
-    return json({ ok: true, canvas: meta });
+    const meta = await designs.patchDesign(params[0], b, requestOrigin(req));
+    if (!meta) return err(404, "no such design");
+    return json({ ok: true, design: meta });
   }],
 
-  ["DELETE", /^\/api\/canvas\/([^\/]+)$/, async ({ req, params }) => {
-    const deleted = await canvases.deleteCanvasForever(params[0], requestOrigin(req));
-    if (!deleted) return err(404, "no such canvas");
+  ["DELETE", /^\/api\/design\/([^\/]+)$/, async ({ req, params }) => {
+    const deleted = await designs.deleteDesignForever(params[0], requestOrigin(req));
+    if (!deleted) return err(404, "no such design");
     return json({ ok: true });
   }],
 
-  ["POST", /^\/api\/canvas\/([^\/]+)\/duplicate$/, async ({ req, params }) => {
-    const copy = await canvases.duplicateCanvas(params[0], requestOrigin(req));
-    if (!copy) return err(404, "no such canvas");
-    return json({ ok: true, canvas: copy });
+  ["POST", /^\/api\/design\/([^\/]+)\/duplicate$/, async ({ req, params }) => {
+    const copy = await designs.duplicateDesign(params[0], requestOrigin(req));
+    if (!copy) return err(404, "no such design");
+    return json({ ok: true, design: copy });
   }],
 
   ["POST", /^\/api\/archive\/empty$/, async ({ req }) => {
-    const deleted = await canvases.emptyArchive(requestOrigin(req));
+    const deleted = await designs.emptyArchive(requestOrigin(req));
     return json({ ok: true, deleted });
   }],
 
-  ["GET", /^\/api\/design$/, ({ req, url }) => {
-    const id = resolveCanvas(url);
-    if (!id) return err(404, "no canvas");
-    const snapshot = loadDesignSnapshot(id);
+  ["GET", /^\/api\/layout$/, ({ req, url }) => {
+    const id = resolveDesign(url);
+    if (!id) return err(404, "no design");
+    const snapshot = loadLayoutSnapshot(id);
     const headers = revisionHeaders(snapshot.revision);
     if (matchesEtag(req.headers.get("if-none-match"), snapshot.revision)) {
       return new Response(null, { status: 304, headers });
@@ -260,14 +263,14 @@ const routes: Route[] = [
     return json(snapshot.design, 200, headers);
   }],
 
-  ["PUT", /^\/api\/design$/, async ({ req, url }) => {
-    const selected = requireCanvas(url);
+  ["PUT", /^\/api\/layout$/, async ({ req, url }) => {
+    const selected = requireDesign(url);
     if ("response" in selected) return selected.response;
     const b = await body(req);
-    if (!isValidDesignBody(b)) return err(400, "invalid design doc");
+    if (!isValidLayoutBody(b)) return err(400, "invalid design layout");
     if (!req.headers.has("if-match")) return err(428, "if-match required for design replacement");
     try {
-      const current = loadDesignSnapshot(selected.id);
+      const current = loadLayoutSnapshot(selected.id);
       if (!strongIfMatch(req.headers.get("if-match"), current.revision)) {
         return json(
           { error: "design replacement is based on a stale revision", revision: current.revision, design: current.design },
@@ -275,12 +278,12 @@ const routes: Route[] = [
           revisionHeaders(current.revision),
         );
       }
-      const revision = await replaceDesign(selected.id, normalizeDesign(b), current.revision);
+      const revision = await replaceLayout(selected.id, normalizeLayout(b), current.revision);
       const headers = revisionHeaders(revision);
-      broadcast({ type: "design", canvas: selected.id, origin: requestOrigin(req) });
+      broadcast({ type: "layout", design: selected.id, origin: requestOrigin(req) });
       return json({ ok: true, revision }, 200, headers);
     } catch (error) {
-      if (!(error instanceof StaleDesignError)) throw error;
+      if (!(error instanceof StaleLayoutError)) throw error;
       const headers = revisionHeaders(error.currentRevision);
       return json(
         { error: error.message, revision: error.currentRevision, design: error.currentDesign },
@@ -290,13 +293,13 @@ const routes: Route[] = [
     }
   }],
 
-  ["POST", /^\/api\/design\/(?:operations|ops)$/, async ({ req, url }) => {
-    const selected = requireCanvas(url);
+  ["POST", /^\/api\/layout\/(?:operations|ops)$/, async ({ req, url }) => {
+    const selected = requireDesign(url);
     if ("response" in selected) return selected.response;
-    const parsed = parseDesignOperations(await body(req));
+    const parsed = parseLayoutOperations(await body(req));
     if (!parsed) return err(400, "invalid design operations");
     if (parsed.length === 0) {
-      const snapshot = loadDesignSnapshot(selected.id);
+      const snapshot = loadLayoutSnapshot(selected.id);
       return json(
         { ok: true, design: snapshot.design, revision: snapshot.revision },
         200,
@@ -304,28 +307,45 @@ const routes: Route[] = [
       );
     }
     try {
-      const outcome = await mutateDesignWithRevision(selected.id, (design) => {
-        applyDesignOperations(design, parsed);
+      const outcome = await mutateLayoutWithRevision(selected.id, (design) => {
+        applyLayoutOperations(design, parsed);
         return design;
       });
-      broadcast({ type: "design", canvas: selected.id, origin: requestOrigin(req) });
+      broadcast({ type: "layout", design: selected.id, origin: requestOrigin(req) });
       return json(
         { ok: true, design: outcome.result, revision: outcome.revision },
         200,
         revisionHeaders(outcome.revision),
       );
     } catch (error) {
-      if (error instanceof InvalidDesignOperationError) return err(400, error.message);
+      if (error instanceof InvalidLayoutOperationError) return err(400, error.message);
       throw error;
     }
   }],
 
+  // Editor-local undo/redo. Not broadcast: history belongs to the person editing.
+  ["GET", /^\/api\/history$/, ({ url }) => {
+    const selected = requireDesign(url);
+    if ("response" in selected) return selected.response;
+    return json(loadHistory(selected.id));
+  }],
+
+  ["PUT", /^\/api\/history$/, async ({ req, url }) => {
+    const selected = requireDesign(url);
+    if ("response" in selected) return selected.response;
+    const parsed = await body(req);
+    // An array would normalize to empty and quietly wipe the stored stacks.
+    if (!isRecord(parsed) || Array.isArray(parsed)) return err(400, "invalid history");
+    const saved = await runExclusive(() => saveHistory(selected.id, parsed));
+    return json({ ok: true, undo: saved.undo.length, redo: saved.redo.length });
+  }],
+
   ["POST", /^\/api\/board$/, async ({ req, url }) => {
-    const selected = requireCanvas(url);
+    const selected = requireDesign(url);
     if ("response" in selected) return selected.response;
     const b = await body(req);
     const requestBody: Record<string, unknown> = isRecord(b) ? b : {};
-    const board = await canvases.upsertBoard(
+    const board = await designs.upsertBoard(
       selected.id,
       String(requestBody.name || ""),
       Number(requestBody.w),
@@ -335,8 +355,32 @@ const routes: Route[] = [
     return json({ ok: true, file: board?.file, board });
   }],
 
+  ["PUT", /^\/api\/board$/, async ({ req, url }) => {
+    const selected = requireDesign(url);
+    if ("response" in selected) return selected.response;
+    const parsed = await body(req);
+    if (!isRecord(parsed) || typeof parsed.file !== "string" || typeof parsed.html !== "string") {
+      return err(400, "file and html required");
+    }
+    const file = parsed.file;
+    const html = parsed.html;
+    if (html.length > 2_000_000) return err(413, "board html too large");
+    try {
+      await runExclusive(() => {
+        const design = loadLayoutSnapshot(selected.id).design;
+        if (!design.boards.some((board) => board.file === file)) throw new Error("no such board");
+        writeBoardFile(selected.id, file, html);
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === "no such board") return err(404, "no such board");
+      throw error;
+    }
+    broadcast({ type: "board", design: selected.id, file, origin: requestOrigin(req) });
+    return json({ ok: true });
+  }],
+
   ["GET", /^\/boards\/([^\/]+)$/, ({ url, params }) => {
-    const id = resolveCanvas(url);
+    const id = resolveDesign(url);
     if (!id) return notFoundBoardPage(`boards/${params[0]}`);
     let file = params[0];
     try { file = decodeURIComponent(file); } catch { /* keep raw */ }
@@ -432,11 +476,11 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
   let watcher: WatchHandle | null = null;
   try {
     scaffoldIfMissing();
-    mkdirSyncCanvases();
+    mkdirSyncDesigns();
 
-    canvases.setEvents({
+    designs.setEvents({
       registryChanged: (origin) => broadcast({ type: "registry", origin }),
-      designChanged: (id, origin) => broadcast({ type: "design", canvas: id, origin }),
+      layoutChanged: (id, origin) => broadcast({ type: "layout", design: id, origin }),
     });
     const actualPort = port ?? (Number(process.env.PORT) || DEFAULT_PORT);
     server = Bun.serve({
@@ -446,8 +490,8 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
         "/": index,
         "/archive": index,
         "/archive/": index,
-        "/canvas/:id": index,
-        "/canvas/:id/": index,
+        "/design/:id": index,
+        "/design/:id/": index,
       },
       fetch: handle,
     });
@@ -494,6 +538,6 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
   }
 }
 
-function mkdirSyncCanvases(): void {
-  mkdirSync(canvasesDir(), { recursive: true });
+function mkdirSyncDesigns(): void {
+  mkdirSync(designsDir(), { recursive: true });
 }

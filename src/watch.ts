@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { changedExternally, projectRoot, registryFile } from "./store";
 
 export type WatchEvent = {
-  type: "design" | "board" | "registry";
-  canvas?: string;
+  type: "layout" | "board" | "registry";
+  design?: string;
   file?: string;
   /** set by mutation handlers so clients can ignore their own echo */
   origin?: string;
@@ -28,7 +28,7 @@ export function startWatcher(emit: (e: WatchEvent) => void): WatchHandle {
     watcher = watch(root, { recursive: true }, (_e, filename) => {
       if (!filename) return; // unnamed events can't be mapped to a path
       const path = String(filename).replaceAll("\\", "/");
-      if (path !== "registry.json" && !path.startsWith("canvases/")) return;
+      if (path !== "registry.json" && !path.startsWith("designs/")) return;
       pending.add(path);
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => flush(pending, emit), 120);
@@ -62,19 +62,19 @@ function flush(pending: Set<string>, emit: (e: WatchEvent) => void): void {
       continue;
     }
 
-    // paths look like canvases/<id>/boards/<file>.html or canvases/<id>/design.json
-    const m = path.match(/^canvases\/([^\/]+)\/(.+)$/);
+    // paths look like designs/<id>/boards/<file>.html or designs/<id>/layout.json
+    const m = path.match(/^designs\/([^\/]+)\/(.+)$/);
     if (!m) continue;
-    const [, canvasId, rest] = m;
+    const [, designId, rest] = m;
 
     const abs = join(projectRoot(), path);
-    if (!changedExternally(abs)) continue; // our own write
-
-    if (rest === "design.json") {
-      events.set(`design:${canvasId}`, { type: "design", canvas: canvasId });
+    if (rest === "layout.json") {
+      if (!changedExternally(abs)) continue; // our own write
+      events.set(`design:${designId}`, { type: "layout", design: designId });
     } else if (rest.startsWith("boards/")) {
       const file = rest.slice("boards/".length);
-      if (file) events.set(`board:${canvasId}:${file}`, { type: "board", canvas: canvasId, file });
+      if (!file || !changedExternally(abs)) continue; // ignore directory events and our own writes
+      events.set(`board:${designId}:${file}`, { type: "board", design: designId, file });
     }
   }
 

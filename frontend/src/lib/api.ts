@@ -1,7 +1,7 @@
 // Typed API client. Mutating requests carry the session origin so SSE
 // echoes can be filtered by the originating tab.
 
-import type { DesignDoc, DesignOperation } from "./types";
+import type { LayoutDoc, LayoutOperation, HistoryFile } from "./types";
 
 export const SESSION = crypto.randomUUID();
 
@@ -37,7 +37,7 @@ export interface NoteSummary {
   color: string;
 }
 
-export interface CanvasSummary {
+export interface DesignSummary {
   id: string;
   name: string;
   color: string;
@@ -52,22 +52,22 @@ export interface CanvasSummary {
 }
 
 export const fetchRegistry = () =>
-  request<{ version: 1; canvases: CanvasSummary[] }>("/api/registry");
+  request<{ version: 1; designs: DesignSummary[] }>("/api/registry");
 
-export const createCanvas = (name: string) =>
-  request<{ ok: true; canvas: CanvasSummary }>("/api/canvases", json("POST", { name }));
+export const createDesign = (name: string) =>
+  request<{ ok: true; design: DesignSummary }>("/api/designs", json("POST", { name }));
 
-export const patchCanvas = (id: string, body: Record<string, unknown>) =>
-  request<{ ok: true }>(`/api/canvas/${encodeURIComponent(id)}`, json("PATCH", body));
+export const patchDesign = (id: string, body: Record<string, unknown>) =>
+  request<{ ok: true }>(`/api/design/${encodeURIComponent(id)}`, json("PATCH", body));
 
-export const duplicateCanvas = (id: string) =>
-  request<{ ok: true; canvas: CanvasSummary }>(`/api/canvas/${encodeURIComponent(id)}/duplicate`, {
+export const duplicateDesign = (id: string) =>
+  request<{ ok: true; design: DesignSummary }>(`/api/design/${encodeURIComponent(id)}/duplicate`, {
     method: "POST",
     headers: { "x-designer-origin": SESSION },
   });
 
-export const deleteCanvasForever = (id: string) =>
-  request<{ ok: true }>(`/api/canvas/${encodeURIComponent(id)}`, {
+export const deleteDesignForever = (id: string) =>
+  request<{ ok: true }>(`/api/design/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: { "x-designer-origin": SESSION },
   });
@@ -79,23 +79,23 @@ export const emptyArchive = () =>
   });
 
 // ---- design docs ----
-export interface DesignSnapshot {
-  design: DesignDoc;
+export interface LayoutSnapshot {
+  design: LayoutDoc;
   revision: string;
 }
 
-export const fetchDesign = async (canvasId: string): Promise<DesignSnapshot> => {
-  const res = await fetch(`/api/design?canvas=${encodeURIComponent(canvasId)}`);
+export const fetchLayout = async (designId: string): Promise<LayoutSnapshot> => {
+  const res = await fetch(`/api/layout?design=${encodeURIComponent(designId)}`);
   if (!res.ok) throw new ApiError(res.status, `${res.status} ${await res.text()}`);
-  const design = await res.json() as DesignDoc;
+  const design = await res.json() as LayoutDoc;
   const headerRevision = res.headers.get("x-designer-revision") ?? res.headers.get("etag");
   const revision = headerRevision?.replace(/^W\//, "").replace(/^"|"$/g, "") ?? "";
   return { design, revision };
 };
 
 /** Persist the engine's working doc. origin lets other tabs ignore our echo. */
-export const saveDesign = (canvasId: string, doc: DesignDoc, revision?: string) =>
-  request<{ ok: true; revision: string }>(`/api/design?canvas=${encodeURIComponent(canvasId)}`, {
+export const saveLayout = (designId: string, doc: LayoutDoc, revision?: string) =>
+  request<{ ok: true; revision: string }>(`/api/layout?design=${encodeURIComponent(designId)}`, {
     ...json("PUT", doc),
     headers: {
       "content-type": "application/json",
@@ -104,11 +104,27 @@ export const saveDesign = (canvasId: string, doc: DesignDoc, revision?: string) 
     },
   });
 
-export const applyDesignOperations = (canvasId: string, operations: DesignOperation[]) =>
-  request<{ ok: true; design: DesignDoc; revision: string }>(
-    `/api/design/operations?canvas=${encodeURIComponent(canvasId)}`,
+export const applyLayoutOperations = (designId: string, operations: LayoutOperation[]) =>
+  request<{ ok: true; design: LayoutDoc; revision: string }>(
+    `/api/layout/operations?design=${encodeURIComponent(designId)}`,
     json("POST", { operations }),
   );
 
-export const upsertBoard = (canvasId: string, name: string, w = 1440, h = 900) =>
-  request<{ ok: true; file: string }>(`/api/board?canvas=${encodeURIComponent(canvasId)}`, json("POST", { name, w, h }));
+export const upsertBoard = (designId: string, name: string, w = 1440, h = 900) =>
+  request<{ ok: true; file: string }>(`/api/board?design=${encodeURIComponent(designId)}`, json("POST", { name, w, h }));
+
+export const saveBoardHtml = (designId: string, file: string, html: string) =>
+  request<{ ok: true }>(
+    `/api/board?design=${encodeURIComponent(designId)}`,
+    json("PUT", { file, html }),
+  );
+
+// ---- editor-local undo/redo ----
+export const fetchHistory = (designId: string) =>
+  request<HistoryFile>(`/api/history?design=${encodeURIComponent(designId)}`);
+
+export const persistHistory = (designId: string, file: HistoryFile) =>
+  request<{ ok: true; undo: number; redo: number }>(
+    `/api/history?design=${encodeURIComponent(designId)}`,
+    json("PUT", file),
+  );

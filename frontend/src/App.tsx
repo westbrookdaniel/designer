@@ -9,10 +9,15 @@ import CommandPalette from "./components/CommandPalette";
 
 export default function App() {
   const view = useUI((s) => s.view);
-  const canvasId = useUI((s) => s.canvasId);
+  const designId = useUI((s) => s.designId);
   const setView = useUI((s) => s.setView);
   const applyRoute = useUI((s) => s.applyRoute);
   const registry = useRegistry();
+  const currentDesign = registry.data?.find((design) => design.id === designId);
+
+  useEffect(() => {
+    document.title = view === "editor" && currentDesign ? `${currentDesign.name} · designer` : "designer";
+  }, [currentDesign, view]);
 
   useEffect(() => {
     const onPopState = () => applyRoute(readRoute());
@@ -21,12 +26,12 @@ export default function App() {
   }, [applyRoute]);
 
   useEffect(() => {
-    if (!registry.data || view !== "editor" || !canvasId) return;
-    if (!registry.data.some((canvas) => canvas.id === canvasId)) {
-      applyRoute({ view: "home", canvasId: null });
+    if (!registry.data || view !== "editor" || !designId) return;
+    if (!registry.data.some((design) => design.id === designId)) {
+      applyRoute({ view: "home", designId: null });
       window.history.replaceState({}, "", "/");
     }
-  }, [applyRoute, canvasId, registry.data, view]);
+  }, [applyRoute, designId, registry.data, view]);
 
   // global keyboard shortcuts
   useEffect(() => {
@@ -53,8 +58,8 @@ export default function App() {
     <div className="h-full">
       {view === "home" && <HomeView onOpenArchive={() => setView("archive")} />}
       {view === "archive" && <ArchiveView />}
-      {view === "editor" && <EditorView canvases={registry.data ?? []} />}
-      <CommandPalette canvases={registry.data ?? []} />
+      {view === "editor" && <EditorView designs={registry.data ?? []} />}
+      <CommandPalette designs={registry.data ?? []} />
     </div>
   );
 }

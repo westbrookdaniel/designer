@@ -1,4 +1,4 @@
-import type { Board, DesignDoc, Note } from "./schema";
+import type { Board, LayoutDoc, Note } from "./schema";
 
 export interface NotePatch {
   x?: number;
@@ -16,7 +16,7 @@ export interface BoardPatch {
   h?: number;
 }
 
-export type DesignOperation =
+export type LayoutOperation =
   | { type: "move"; id: string; x: number; y: number }
   | { type: "resize"; id: string; w: number; h: number }
   | { type: "add-note"; note: Note }
@@ -24,10 +24,10 @@ export type DesignOperation =
   | { type: "update-board"; id: string; patch: BoardPatch }
   | { type: "delete"; id: string };
 
-export class InvalidDesignOperationError extends Error {
+export class InvalidLayoutOperationError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "InvalidDesignOperationError";
+    this.name = "InvalidLayoutOperationError";
   }
 }
 
@@ -136,11 +136,11 @@ function operationType(value: Record<string, unknown>): string | null {
 }
 
 /** Parse the wire format once, before entering the mutation queue. */
-export function parseDesignOperations(raw: unknown): DesignOperation[] | null {
+export function parseLayoutOperations(raw: unknown): LayoutOperation[] | null {
   if (!isRecord(raw)) return null;
   const values = raw.operations ?? raw.ops;
   if (!Array.isArray(values)) return null;
-  const operations: DesignOperation[] = [];
+  const operations: LayoutOperation[] = [];
 
   for (const value of values) {
     if (!isRecord(value)) return null;
@@ -177,24 +177,24 @@ export function parseDesignOperations(raw: unknown): DesignOperation[] | null {
 
 const clamp = (value: number): number => Math.min(Math.max(value, 40), 8000);
 
-function findBoard(doc: DesignDoc, id: string): Board {
+function findBoard(doc: LayoutDoc, id: string): Board {
   const board = doc.boards.find((item) => item.id === id);
-  if (!board) throw new InvalidDesignOperationError(`no board or note named ${id}`);
+  if (!board) throw new InvalidLayoutOperationError(`no board or note named ${id}`);
   return board;
 }
 
-function findNote(doc: DesignDoc, id: string): Note {
+function findNote(doc: LayoutDoc, id: string): Note {
   const note = doc.notes.find((item) => item.id === id);
-  if (!note) throw new InvalidDesignOperationError(`no note named ${id}`);
+  if (!note) throw new InvalidLayoutOperationError(`no note named ${id}`);
   return note;
 }
 
-function findItem(doc: DesignDoc, id: string): Board | Note {
+function findItem(doc: LayoutDoc, id: string): Board | Note {
   return doc.boards.find((item) => item.id === id) ?? findNote(doc, id);
 }
 
-/** Apply every operation to the document loaded by mutateDesign. */
-export function applyDesignOperations(doc: DesignDoc, operations: DesignOperation[]): void {
+/** Apply every operation to the document loaded by mutateLayout. */
+export function applyLayoutOperations(doc: LayoutDoc, operations: LayoutOperation[]): void {
   for (const operation of operations) {
     switch (operation.type) {
       case "move": {
@@ -214,7 +214,7 @@ export function applyDesignOperations(doc: DesignDoc, operations: DesignOperatio
         if (existingNote && JSON.stringify(existingNote) === JSON.stringify(operation.note)) break;
         const duplicate = existingNote || doc.boards.some((board) => board.id === operation.note.id);
         if (duplicate) {
-          throw new InvalidDesignOperationError(`duplicate design item ${operation.note.id}`);
+          throw new InvalidLayoutOperationError(`duplicate design item ${operation.note.id}`);
         }
         const note = { ...operation.note };
         if (note.w !== undefined) note.w = clamp(note.w);
@@ -239,13 +239,13 @@ export function applyDesignOperations(doc: DesignDoc, operations: DesignOperatio
         doc.boards = doc.boards.filter((board) => board.id !== operation.id);
         doc.notes = doc.notes.filter((note) => note.id !== operation.id);
         if (doc.boards.length + doc.notes.length === before) {
-          throw new InvalidDesignOperationError(`no board or note named ${operation.id}`);
+          throw new InvalidLayoutOperationError(`no board or note named ${operation.id}`);
         }
         break;
       }
       default: {
         const exhaustive: never = operation;
-        throw new InvalidDesignOperationError(`unsupported operation ${exhaustive}`);
+        throw new InvalidLayoutOperationError(`unsupported operation ${exhaustive}`);
       }
     }
   }

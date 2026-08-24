@@ -9,10 +9,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, rmSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  normalizeDesign,
+  normalizeLayout,
   normalizeRegistry,
-  isValidDesignBody,
-  type DesignDoc,
+  isValidLayoutBody,
+  type LayoutDoc,
   type Registry,
 } from "./schema";
 
@@ -24,17 +24,17 @@ export function setProjectRoot(dir: string): void {
 export function projectRoot(): string {
   return root;
 }
-export function canvasesDir(): string {
-  return join(root, "canvases");
+export function designsDir(): string {
+  return join(root, "designs");
 }
 export function registryFile(): string {
   return join(root, "registry.json");
 }
-export function canvasDir(id: string): string {
-  return join(canvasesDir(), id);
+export function designDir(id: string): string {
+  return join(designsDir(), id);
 }
-export function designFile(id: string): string {
-  return join(canvasDir(id), "design.json");
+export function layoutFile(id: string): string {
+  return join(designDir(id), "layout.json");
 }
 
 // ---- serialized mutation queue ----
@@ -79,7 +79,7 @@ export function changedExternally(path: string): boolean {
   return known !== sha256(disk);
 }
 
-function atomicWrite(path: string, body: string): string {
+export function atomicWrite(path: string, body: string): string {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, body);
@@ -101,13 +101,13 @@ export class CorruptJsonError extends Error {
   }
 }
 
-export class StaleDesignError extends Error {
+export class StaleLayoutError extends Error {
   constructor(
     public readonly currentRevision: string,
-    public readonly currentDesign: DesignDoc,
+    public readonly currentDesign: LayoutDoc,
   ) {
     super("design replacement is based on a stale revision");
-    this.name = "StaleDesignError";
+    this.name = "StaleLayoutError";
   }
 }
 
@@ -126,18 +126,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isStoredDesign(value: unknown): boolean {
-  return isValidDesignBody(value);
+  return isValidLayoutBody(value);
 }
 
 function isStoredRegistry(value: unknown): boolean {
-  return isRecord(value) && Array.isArray(value.canvases);
+  return isRecord(value) && Array.isArray(value.designs);
 }
 
-function serializeDesign(doc: DesignDoc): string {
+function serializeLayout(doc: LayoutDoc): string {
   return JSON.stringify(doc, null, 2) + "\n";
 }
 
-function emptyDesign(): DesignDoc {
+function emptyLayout(): LayoutDoc {
   return { version: 1, boards: [], notes: [] };
 }
 
@@ -165,33 +165,33 @@ export async function mutateRegistry<T>(
 }
 
 // ---- design docs ----
-export function loadDesign(canvasId: string): DesignDoc {
-  return loadDesignSnapshot(canvasId).design;
+export function loadLayout(designId: string): LayoutDoc {
+  return loadLayoutSnapshot(designId).design;
 }
 
-export async function saveDesign(canvasId: string, doc: DesignDoc): Promise<void> {
+export async function saveLayout(designId: string, doc: LayoutDoc): Promise<void> {
   return enqueue(() => {
-    saveDesignRaw(canvasId, doc);
+    saveLayoutRaw(designId, doc);
   });
 }
 
 /** Write a design while already holding the store queue. */
-export function saveDesignRaw(canvasId: string, doc: DesignDoc): string {
-  return atomicWrite(designFile(canvasId), serializeDesign(doc));
+export function saveLayoutRaw(designId: string, doc: LayoutDoc): string {
+  return atomicWrite(layoutFile(designId), serializeLayout(doc));
 }
 
-export interface DesignSnapshot {
-  design: DesignDoc;
+export interface LayoutSnapshot {
+  design: LayoutDoc;
   revision: string;
 }
 
 /** Read and hash one exact on-disk version. Missing design files are empty. */
-export function loadDesignSnapshot(canvasId: string): DesignSnapshot {
-  const path = designFile(canvasId);
+export function loadLayoutSnapshot(designId: string): LayoutSnapshot {
+  const path = layoutFile(designId);
   const rawText = readText(path);
   if (rawText === null) {
-    const design = emptyDesign();
-    return { design, revision: revisionForDesign(design) };
+    const design = emptyLayout();
+    return { design, revision: revisionForLayout(design) };
   }
   let raw: unknown;
   try {
@@ -200,58 +200,58 @@ export function loadDesignSnapshot(canvasId: string): DesignSnapshot {
     throw new CorruptJsonError(path, error);
   }
   if (!isStoredDesign(raw)) throw new CorruptJsonError(path);
-  return { design: normalizeDesign(raw), revision: sha256(rawText) };
+  return { design: normalizeLayout(raw), revision: sha256(rawText) };
 }
 
-export function revisionForDesign(doc: DesignDoc): string {
-  return sha256(serializeDesign(doc));
+export function revisionForLayout(doc: LayoutDoc): string {
+  return sha256(serializeLayout(doc));
 }
 
 /** Serialized design mutation. fn mutates the fresh doc IN PLACE — return
- *  values are ignored for persistence (use replaceDesign for wholesale
- *  swaps). Also bumps the canvas updatedAt in the registry within the same
+ *  values are ignored for persistence (use replaceLayout for wholesale
+ *  swaps). Also bumps the design updatedAt in the registry within the same
  *  lock. */
-export async function mutateDesign<T>(
-  canvasId: string,
-  fn: (doc: DesignDoc) => T | Promise<T>
+export async function mutateLayout<T>(
+  designId: string,
+  fn: (doc: LayoutDoc) => T | Promise<T>
 ): Promise<T> {
-  const outcome = await mutateDesignWithRevision(canvasId, fn);
+  const outcome = await mutateLayoutWithRevision(designId, fn);
   return outcome.result;
 }
 
-export async function mutateDesignWithRevision<T>(
-  canvasId: string,
-  fn: (doc: DesignDoc) => T | Promise<T>
+export async function mutateLayoutWithRevision<T>(
+  designId: string,
+  fn: (doc: LayoutDoc) => T | Promise<T>
 ): Promise<{ result: T; revision: string }> {
   return enqueue(async () => {
-    const doc = loadDesign(canvasId);
+    const doc = loadLayout(designId);
     const result = await fn(doc);
-    const revision = saveDesignRaw(canvasId, doc);
-    bumpUpdatedAt(canvasId);
+    const revision = saveLayoutRaw(designId, doc);
+    bumpUpdatedAt(designId);
     return { result, revision };
   });
 }
 
-/** Wholesale-replace a canvas's design doc (serialized + bumps updatedAt). */
-export async function replaceDesign(
-  canvasId: string,
-  doc: DesignDoc,
+/** Wholesale-replace a design's design doc (serialized + bumps updatedAt). */
+export async function replaceLayout(
+  designId: string,
+  doc: LayoutDoc,
   expectedRevision?: string,
 ): Promise<string> {
   return enqueue(() => {
-    const current = loadDesignSnapshot(canvasId);
+    const current = loadLayoutSnapshot(designId);
     if (expectedRevision !== undefined && expectedRevision !== current.revision) {
-      throw new StaleDesignError(current.revision, current.design);
+      throw new StaleLayoutError(current.revision, current.design);
     }
-    const revision = saveDesignRaw(canvasId, doc);
-    bumpUpdatedAt(canvasId);
+    const revision = saveLayoutRaw(designId, doc);
+    bumpUpdatedAt(designId);
     return revision;
   });
 }
 
-function bumpUpdatedAt(canvasId: string): void {
+function bumpUpdatedAt(designId: string): void {
   const reg = loadRegistry();
-  const meta = reg.canvases.find((c) => c.id === canvasId);
+  const meta = reg.designs.find((c) => c.id === designId);
   if (meta) {
     meta.updatedAt = Date.now();
     saveRegistryRaw(reg);
@@ -259,9 +259,9 @@ function bumpUpdatedAt(canvasId: string): void {
 }
 
 // ---- board files ----
-export function boardPath(canvasId: string, file: string): string {
+export function boardPath(designId: string, file: string): string {
   const safe = file.replace(/[\/\\]/g, "");
-  return join(canvasDir(canvasId), "boards", safe);
+  return join(designDir(designId), "boards", safe);
 }
 
 function isRegularBoardFile(path: string): boolean {
@@ -273,26 +273,26 @@ function isRegularBoardFile(path: string): boolean {
   }
 }
 
-export function boardExists(canvasId: string, file: string): boolean {
-  return isRegularBoardFile(boardPath(canvasId, file));
+export function boardExists(designId: string, file: string): boolean {
+  return isRegularBoardFile(boardPath(designId, file));
 }
 
-export function readBoard(canvasId: string, file: string): string | null {
-  if (!isRegularBoardFile(boardPath(canvasId, file))) return null;
-  return readText(boardPath(canvasId, file));
+export function readBoard(designId: string, file: string): string | null {
+  if (!isRegularBoardFile(boardPath(designId, file))) return null;
+  return readText(boardPath(designId, file));
 }
 
-export function writeBoardFile(canvasId: string, file: string, body: string): void {
+export function writeBoardFile(designId: string, file: string, body: string): void {
   const safe = file.replace(/[\/\\]/g, "");
   if (!safe || safe === "." || safe === ".." || safe.includes("\0")) {
     throw new Error("invalid board file name");
   }
-  atomicWrite(boardPath(canvasId, safe), body);
+  atomicWrite(boardPath(designId, safe), body);
 }
 
-export function deleteCanvasDir(id: string): Promise<void> {
+export function deleteDesignDir(id: string): Promise<void> {
   return enqueue(() => {
-    const dir = canvasDir(id);
+    const dir = designDir(id);
     if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
   });
 }

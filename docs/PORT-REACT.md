@@ -21,8 +21,8 @@ Reference while working. Source docs: https://bun.com/docs/bundler/fullstack
   engine.ts    ← doc working-set + undo/redo + canvas DOM (imperative class)
   ```
 - **Canvas**: React never touches iframes. `canvas/engine.ts` is a plain class (port of editor.js,
-  frame-reuse logic verbatim); `CanvasView.tsx` mounts it via ref (~30 lines).
-- **Browser routes**: `/` is the canvas list, `/canvas/:id` is an editor, and `/archive` is the archive.
+  frame-reuse logic verbatim); `DesignView.tsx` mounts it via ref (~30 lines).
+- **Browser routes**: `/` is the design list, `/design/:id` is an editor, and `/archive` is the archive.
 - **Persistence**: incremental design operations apply to the latest document; full replacements require
   an `If-Match` revision. The server owns structured mutations and board HTML remains directly editable.
 - **Deployment**: one loopback server owns a project at a time; board HTML is trusted executable content.
@@ -39,10 +39,10 @@ Reference while working. Source docs: https://bun.com/docs/bundler/fullstack
 - [x] **2 — shadcn primitives (manual)**: button, input, separator, dropdown-menu, dialog,
       alert-dialog, tooltip, toggle-group, scroll-area, command (cmdk).
 - [x] **3 — CRUD views**: App view switch, HomeView (grid/list, sort, favourite, kebab menus),
-      ArchiveView, Toolbar (canvas-name dropdown, note btn, undo/redo, zoom, fit),
+      ArchiveView, Toolbar (design-name dropdown, note btn, undo/redo, zoom, fit),
       New/Rename/Delete dialogs, SSE invalidation wiring. Delete vanilla equivalents.
-- [x] **4 — Palette**: Command-based ⌘K palette (canvases + actions).
-- [x] **5 — Canvas**: port editor.js → canvas/engine.ts (class), CanvasView.tsx adapter,
+- [x] **4 — Palette**: Command-based ⌘K palette (designs + actions).
+- [x] **5 — Canvas**: port editor.js → canvas/engine.ts (class), DesignView.tsx adapter,
       layers panel in React. Frame-reuse + origin-tag logic ported verbatim.
 - [x] **6 — Cutover**: server.ts routes: {"/": index} + fetch fallback; delete public/js/,
       gen-assets, assets.gen, vanilla entry; binary rebuild; dev-browser regression trio
