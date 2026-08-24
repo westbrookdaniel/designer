@@ -72,7 +72,8 @@ everything you do to the files appears live on their canvas.
 # commands
 
 serve [--open] [--port N]        start the app at http://localhost:4517.
-                                 ⌘K = command palette, My Designs = manage canvases.
+                                  ⌘K = command palette, My Designs = manage canvases.
+                                  / = canvas list, /canvas/<id> = editor, /archive = archive.
 
 canvases                         list all canvases (pinned/archived status)
 

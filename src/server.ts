@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join, extname } from "node:path";
+import { mkdirSync } from "node:fs";
+import index from "../frontend/index.html";
 import {
   canvasesDir,
   loadDesign,
@@ -11,17 +11,9 @@ import {
 import * as canvases from "./canvases";
 import { scaffoldIfMissing } from "./scaffold";
 import { startWatcher, type WatchEvent } from "./watch";
-import { ASSETS, DISK_PUBLIC_DIR } from "./assets.gen";
 import { isValidDesignBody, normalizeDesign } from "./schema";
 
 const DEFAULT_PORT = 4517;
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-};
 
 // ---- SSE ----
 const sseClients = new Set<ReadableStreamDefaultController>();
@@ -141,25 +133,6 @@ function serveBoard(canvasId: string, file: string): Response {
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
-/** Disk-first so dev edits show after a refresh; embedded assets for binaries. */
-function serveStatic(pathname: string): Response | null {
-  if (pathname.includes("..")) return null;
-  const key = pathname === "/" ? "/" : pathname;
-  try {
-    const rel = key === "/" ? "index.html" : key.slice(1);
-    const full = join(DISK_PUBLIC_DIR, rel);
-    if (existsSync(full)) {
-      const type = MIME[extname(full)] || "application/octet-stream";
-      return new Response(readFileSync(full), { headers: { "content-type": type } });
-    }
-  } catch {
-    // compiled binary — fall through to embedded assets
-  }
-  const asset = ASSETS[key];
-  if (!asset) return null;
-  return new Response(asset.body, { headers: { "content-type": asset.type } });
-}
-
 // ---- routes ----
 type Ctx = { req: Request; url: URL; params: string[] };
 type Route = [method: string, pattern: RegExp, handler: (ctx: Ctx) => Promise<Response> | Response];
@@ -182,32 +155,32 @@ const routes: Route[] = [
     const b = await body(req);
     const name = String(b?.name || "").trim().slice(0, 60);
     if (!name) return err(400, "name required");
-    const canvas = await canvases.createCanvas(name);
+    const canvas = await canvases.createCanvas(name, requestOrigin(req));
     return json({ ok: true, canvas });
   }],
 
   ["PATCH", /^\/api\/canvas\/([^\/]+)$/, async ({ req, params }) => {
     const b = await body(req);
     if (!b) return err(400, "invalid body");
-    const meta = await canvases.patchCanvas(params[0], b);
+    const meta = await canvases.patchCanvas(params[0], b, requestOrigin(req));
     if (!meta) return err(404, "no such canvas");
     return json({ ok: true, canvas: meta });
   }],
 
-  ["DELETE", /^\/api\/canvas\/([^\/]+)$/, async ({ params }) => {
-    const deleted = await canvases.deleteCanvasForever(params[0]);
+  ["DELETE", /^\/api\/canvas\/([^\/]+)$/, async ({ req, params }) => {
+    const deleted = await canvases.deleteCanvasForever(params[0], requestOrigin(req));
     if (!deleted) return err(404, "no such canvas");
     return json({ ok: true });
   }],
 
-  ["POST", /^\/api\/canvas\/([^\/]+)\/duplicate$/, async ({ params }) => {
-    const copy = await canvases.duplicateCanvas(params[0]);
+  ["POST", /^\/api\/canvas\/([^\/]+)\/duplicate$/, async ({ req, params }) => {
+    const copy = await canvases.duplicateCanvas(params[0], requestOrigin(req));
     if (!copy) return err(404, "no such canvas");
     return json({ ok: true, canvas: copy });
   }],
 
-  ["POST", /^\/api\/archive\/empty$/, async () => {
-    const deleted = await canvases.emptyArchive();
+  ["POST", /^\/api\/archive\/empty$/, async ({ req }) => {
+    const deleted = await canvases.emptyArchive(requestOrigin(req));
     return json({ ok: true, deleted });
   }],
 
@@ -260,8 +233,6 @@ async function handle(req: Request): Promise<Response> {
       if (!m) continue;
       return await handler({ req, url, params: m.slice(1) });
     }
-    const res = serveStatic(url.pathname);
-    if (res) return res;
     return err(404, "not found");
   } catch (e) {
     console.error("[designer]", e);
@@ -284,6 +255,7 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: actualPort,
+    routes: { "/": index, "/archive": index, "/canvas/:id": index },
     fetch: handle,
   });
   const url = `http://localhost:${server.port}`;

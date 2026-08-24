@@ -32,10 +32,10 @@ describe("api", () => {
     expect(reg.canvases[0].boards.length).toBe(0); // canvases start empty
   });
 
-  test("static assets are served", async () => {
-    expect((await j("/")).status).toBe(200);
-    expect((await j("/main.js")).status).toBe(200);
-    expect((await j("/vendor/lucide.min.js")).status).toBe(200);
+  test("react entry is served", async () => {
+    const res = await j("/");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('id="root"');
   });
 
   test("mutations require an explicit canvas param", async () => {

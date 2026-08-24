@@ -7,11 +7,11 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun-types", "react", "react-dom"],
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["./src/*"]
-    }
+    "types": ["bun-types", "react", "react-dom"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "../src/schema.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../src/schema.ts"
+  ]
 }

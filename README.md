@@ -38,7 +38,8 @@ Legacy single-canvas projects (`design.json` + `boards/` at root) are migrated a
 ## App
 
 - **Editor**: pan (scroll / space-drag / hand tool), zoom (⌘-scroll), drag boards by their title bar, dbl-click empty canvas for a sticky note, Backspace deletes selection, ⌘Z / ⇧⌘Z undo-redo. Wheel events over artboards are forwarded so navigation works everywhere.
-- **My Designs** (top-left): grid of canvases — thumbnails, inline rename, pin to top, duplicate, drag to reorder, archive.
+- **My Designs** (at `/`): grid of canvases — thumbnails, inline rename, pin to top, duplicate, drag to reorder, archive.
+- **Canvas URLs**: each editor is addressable at `/canvas/<canvas-id>` and the archive is at `/archive`, so refresh and browser back/forward preserve the current view.
 - **Archive**: restore, delete forever, empty archive. Archived canvases are kept until deleted.
 - **⌘K**: command palette — search canvases, new canvas (⇧⌘N), open archive (⇧⇧A... ⇧⌘A).
 

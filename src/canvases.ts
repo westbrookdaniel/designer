@@ -37,6 +37,7 @@ export function getRegistryWithSummaries() {
     return {
       ...c,
       boards: doc.boards.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
+      notes: doc.notes.map((n) => ({ x: n.x, y: n.y, w: n.w || 240, color: n.color || "#fde047" })),
       notesCount: doc.notes.length,
     };
   });
@@ -150,7 +151,7 @@ export async function duplicateCanvas(id: string, origin?: string): Promise<Canv
 
 /** Delete a canvas directory + its registry entry atomically.
  *  Returns false when the canvas isn't registered (guards rm of stray dirs). */
-export async function deleteCanvasForever(id: string): Promise<boolean> {
+export async function deleteCanvasForever(id: string, origin?: string): Promise<boolean> {
   const existed = await runExclusive(() => {
     const reg = loadRegistry();
     if (!reg.canvases.some((c) => c.id === id)) return false;
@@ -160,11 +161,11 @@ export async function deleteCanvasForever(id: string): Promise<boolean> {
     if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
     return true;
   });
-  if (existed) events.registryChanged();
+  if (existed) events.registryChanged(origin);
   return existed;
 }
 
-export async function emptyArchive(): Promise<number> {
+export async function emptyArchive(origin?: string): Promise<number> {
   const doomed = await runExclusive(() => {
     const reg = loadRegistry();
     const list = reg.canvases.filter((c) => c.archived);
@@ -176,7 +177,7 @@ export async function emptyArchive(): Promise<number> {
     }
     return list.length;
   });
-  events.registryChanged();
+  events.registryChanged(origin);
   return doomed;
 }
 

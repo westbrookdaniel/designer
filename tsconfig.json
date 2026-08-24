@@ -9,12 +9,6 @@
     "types": [
       "bun-types"
     ],
-    "baseUrl": ".",
-    "paths": {
-      "@/*": [
-        "./frontend/src/*"
-      ]
-    }
   },
   "include": [
     "src/**/*.ts"
