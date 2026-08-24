@@ -105,20 +105,7 @@ function slugId(name: string): string {
 
 function writeWelcomeBoard(canvasId: string): void {
   mkdirSync(join(canvasesDir(), canvasId, "boards"), { recursive: true });
-  writeFileSync(join(canvasesDir(), canvasId, "boards", "welcome.html"), WELCOME_HTML);
-  const doc: DesignDoc = {
-    version: 1,
-    boards: [{ id: "welcome", name: "Welcome", file: "welcome.html", x: 0, y: 0, w: 1440, h: 900 }],
-    notes: [
-      {
-        id: uid("note"),
-        x: 1560,
-        y: 40,
-        w: 260,
-        color: "#fde047",
-        text: 'Agent notes live here.\n\ndesigner new "Pricing"\ndesigner note "make CTA bigger"\n\n⌘K anywhere opens the palette.',
-      },
-    ],
-  };
+  // canvases start empty — the agent fills them
+  const doc: DesignDoc = { version: 1, boards: [], notes: [] };
   writeFileSync(designFile(canvasId), JSON.stringify(doc, null, 2) + "\n");
 }

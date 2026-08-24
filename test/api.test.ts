@@ -17,7 +17,7 @@ const patch = (path: string, body: any) =>
 beforeAll(async () => {
   process.chdir(mkdtempSync(join(tmpdir(), "designer-api-")));
   const { serve } = await import("../src/server");
-  const handle = serve(false);
+  const handle = serve(false, 0);
   base = handle.url;
   stop = handle.stop;
 });
@@ -29,7 +29,7 @@ describe("api", () => {
     const res = await j("/api/registry");
     const reg = await res.json();
     expect(reg.canvases.length).toBe(1);
-    expect(reg.canvases[0].boards.length).toBe(1); // welcome board summary
+    expect(reg.canvases[0].boards.length).toBe(0); // canvases start empty
   });
 
   test("static assets are served", async () => {

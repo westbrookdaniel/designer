@@ -2,6 +2,7 @@
 
 import { S, $, el, timeAgo } from "./util.js";
 import { fetchRegistry, patchCanvas } from "./data.js";
+import { showConfirm } from "./dialog.js";
 
 export async function renderArchive() {
   await fetchRegistry();
@@ -32,7 +33,13 @@ export async function renderArchive() {
 }
 
 export async function deleteForever(c) {
-  if (!confirm(`Delete "${c.name}" forever? This cannot be undone.`)) return;
+  const ok = await showConfirm({
+    title: `Delete “${c.name}”?`,
+    message: "This permanently removes the canvas and all of its boards. This cannot be undone.",
+    confirm: "Delete forever",
+    danger: true,
+  });
+  if (!ok) return;
   await fetch(`/api/canvas/${c.id}`, { method: "DELETE" });
   await fetchRegistry();
   if (S.canvasId === c.id) {
@@ -44,7 +51,13 @@ export async function deleteForever(c) {
 $("#btn-empty-archive").addEventListener("click", async () => {
   const count = S.registry.filter((c) => c.archived).length;
   if (!count) return;
-  if (!confirm(`Permanently delete ${count} archived canvas${count > 1 ? "es" : ""}?`)) return;
+  const ok = await showConfirm({
+    title: "Empty archive?",
+    message: `Permanently delete ${count} archived canvas${count > 1 ? "es" : ""}? This cannot be undone.`,
+    confirm: "Empty archive",
+    danger: true,
+  });
+  if (!ok) return;
   await fetch("/api/archive/empty", { method: "POST" });
   await fetchRegistry();
   renderArchive();

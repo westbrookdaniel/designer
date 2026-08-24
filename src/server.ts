@@ -16,6 +16,13 @@ import { isValidDesignBody, normalizeDesign } from "./schema";
 
 const DEFAULT_PORT = 4517;
 
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+};
+
 // ---- SSE ----
 const sseClients = new Set<ReadableStreamDefaultController>();
 
@@ -100,34 +107,27 @@ function notFoundBoardPage(missingPath: string): Response {
 <html>
 <head>
 <meta charset="utf-8">
-<script src="https://unpkg.com/lucide@latest"></script>
 <style>
-  :root { --bg:#191919; --border:#2e2e2e; --text:#e5e5e5; --dim:#8f8f8f; --dimmer:#5c5c5c; }
   * { margin:0; box-sizing:border-box; }
   body {
-    background:
-      radial-gradient(circle, #242424 1px, transparent 1px) 0 0/24px 24px,
-      var(--bg);
-    color:var(--text);
+    background:#1f1f1f; color:#e5e5e5;
     font-family:ui-sans-serif, system-ui, sans-serif;
     min-height:100vh; display:grid; place-items:center;
   }
-  .card { text-align:center; padding:44px 56px; background:#1f1f1f; border:1px dashed #3a3a3a; border-radius:16px; }
-  .icon { width:52px; height:52px; margin:0 auto 18px; border-radius:14px; display:grid; place-items:center; background:#262626; color:var(--dim); }
-  h1 { font-size:17px; font-weight:500; margin-bottom:8px; }
-  p { font-size:13px; color:var(--dim); line-height:1.6; max-width:340px; }
-  code { font-family:ui-monospace, Menlo, monospace; font-size:11.5px; background:#111; border:1px solid var(--border); border-radius:6px; padding:2px 7px; color:#9ecbff; }
-  .hint { margin-top:18px; font-size:11.5px; color:var(--dimmer); }
+  .inner { text-align:center; max-width:420px; padding:24px; }
+  h1 { font-size:17px; font-weight:500; margin-bottom:10px; }
+  p { font-size:13px; color:#8f8f8f; line-height:1.6; }
+  code {
+    font-family:ui-monospace, Menlo, monospace; font-size:11.5px;
+    background:#111; border:1px solid #2e2e2e; border-radius:6px; padding:2px 7px; color:#9ecbff;
+  }
 </style>
 </head>
 <body>
-  <div class="card">
-    <div class="icon"><i data-lucide="file-question"></i></div>
+  <div class="inner">
     <h1>Board not found</h1>
     <p><code>${safePath}</code> doesn't exist yet.<br>Create it, and this artboard will render it live.</p>
-    <div class="hint">designer new — or write the file directly</div>
   </div>
-<script>lucide.createIcons();</script>
 </body>
 </html>`;
   return new Response(html, { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
@@ -139,6 +139,25 @@ function serveBoard(canvasId: string, file: string): Response {
   const script = `<script data-designer>${WHEEL_FORWARDER.replace("__BOARD_FILE__", JSON.stringify(file.replace(/[\/\\]/g, "")))}</script>`;
   html = html.includes("</body>") ? html.replace(/<\/body>/i, script + "</body>") : html + script;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+/** Disk-first so dev edits show after a refresh; embedded assets for binaries. */
+function serveStatic(pathname: string): Response | null {
+  if (pathname.includes("..")) return null;
+  const key = pathname === "/" ? "/" : pathname;
+  try {
+    const rel = key === "/" ? "index.html" : key.slice(1);
+    const full = join(DISK_PUBLIC_DIR, rel);
+    if (existsSync(full)) {
+      const type = MIME[extname(full)] || "application/octet-stream";
+      return new Response(readFileSync(full), { headers: { "content-type": type } });
+    }
+  } catch {
+    // compiled binary — fall through to embedded assets
+  }
+  const asset = ASSETS[key];
+  if (!asset) return null;
+  return new Response(asset.body, { headers: { "content-type": asset.type } });
 }
 
 // ---- routes ----
@@ -241,8 +260,8 @@ async function handle(req: Request): Promise<Response> {
       if (!m) continue;
       return await handler({ req, url, params: m.slice(1) });
     }
-    const asset = ASSETS[url.pathname === "/" ? "/" : url.pathname];
-    if (asset) return new Response(asset.body, { headers: { "content-type": asset.type } });
+    const res = serveStatic(url.pathname);
+    if (res) return res;
     return err(404, "not found");
   } catch (e) {
     console.error("[designer]", e);
@@ -267,7 +286,7 @@ export function serve(openBrowser = false, port?: number): { url: string; stop()
     port: actualPort,
     fetch: handle,
   });
-  const url = `http://localhost:${actualPort}`;
+  const url = `http://localhost:${server.port}`;
   console.log(`designer running at ${url}`);
   console.log(`project root: ${process.cwd()}`);
   if (openBrowser) Bun.spawn(["open", url]);

@@ -9,19 +9,37 @@ import { renderGrid } from "./js/home.js";
 import { renderArchive } from "./js/archive.js";
 
 // ---------- toolbar ----------
-$("#btn-home").addEventListener("click", () => setView("home"));
-$("#btn-canvas-list").addEventListener("click", () => setView("home"));
 $("#btn-open-archive").addEventListener("click", () => setView("archive"));
 $("#btn-back-home").addEventListener("click", () => setView("home"));
-$("#home-search").addEventListener("click", () => togglePalette(true));
 
-for (const btn of document.querySelectorAll(".tool")) {
-  btn.addEventListener("click", () => {
-    S.currentTool = btn.dataset.tool;
-    document.querySelectorAll(".tool").forEach((b) => b.classList.toggle("active", b === btn));
-    $("#viewport").style.cursor = S.currentTool === "pan" ? "grab" : "default";
+// toolbar canvas name → switch-canvas menu
+$("#btn-canvas-list").addEventListener("click", (e) => {
+  import("./js/menu.js").then(({ openMenu }) => {
+    import("./js/data.js").then(({ sortedCanvases, createCanvas }) => {
+      openMenu(e.currentTarget, [
+        ...sortedCanvases().map((c) => ({
+          label: c.name,
+          checked: c.id === S.canvasId,
+          run: () => openCanvas(c.id),
+        })),
+        "-",
+        { label: "All canvases…", run: () => setView("home") },
+        { label: "Open archive…", run: () => setView("archive") },
+        {
+          label: "New canvas…",
+          run: async () => {
+            const { showPrompt } = await import("./js/dialog.js");
+            const name = await showPrompt({ title: "New canvas", placeholder: "Canvas name", confirm: "Create" });
+            if (!name) return;
+            const c = await createCanvas(name);
+            openCanvas(c.id);
+          },
+        },
+      ]);
+    });
   });
-}
+});
+$("#home-search").addEventListener("click", () => togglePalette(true));
 
 // ---------- keyboard ----------
 window.addEventListener("keydown", (e) => {
@@ -40,8 +58,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (!typing && S.view === "editor") {
-    if (e.key === "v") document.querySelector('.tool[data-tool="select"]').click();
-    if (e.key === "h") document.querySelector('.tool[data-tool="pan"]').click();
     if (e.shiftKey && (e.key === "!" || e.key === "1")) fit();
     if (e.key === "Backspace" || e.key === "Delete") deleteSelected();
   }

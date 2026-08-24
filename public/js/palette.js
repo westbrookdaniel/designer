@@ -1,8 +1,9 @@
 // ⌘K command palette: canvas search + actions.
 
 import { S, $, el, icons, timeAgo } from "./util.js";
+import { showPrompt, showConfirm } from "./dialog.js";
 import { fetchRegistry, sortedCanvases, patchCanvas, createCanvas, pickDefaultCanvas } from "./data.js";
-import { openCanvas } from "./home.js";
+import { openCanvas } from "./router.js";
 import { setView } from "./router.js";
 
 const overlay = $("#palette-overlay");
@@ -115,8 +116,9 @@ function paletteActions(q) {
       label: "New canvas",
       k: "⇧⌘N",
       run: async () => {
-        const name = prompt("Canvas name:", "Untitled");
-        if (name) openCanvas((await createCanvas(name)).id);
+        const name = await showPrompt({ title: "New canvas", placeholder: "Canvas name", confirm: "Create" });
+        if (!name) return;
+        openCanvas((await createCanvas(name)).id);
       },
     },
     {
@@ -178,7 +180,6 @@ function renderPalette(q) {
       dot.style.background = it.c.color;
       const nm = el("span", "pnm");
       nm.textContent = it.c.name;
-      if (it.c.pinned) nm.append(el("span", "pstar-inline", "★"));
       row.append(dot, nm, el("span", "pmeta", `${it.c.boards?.length ?? 0} boards · ${timeAgo(it.c.updatedAt)}`));
     } else {
       const icn = el("span", "icn");
@@ -203,4 +204,15 @@ async function runPaletteItem(it) {
   }
   togglePalette(false);
   openCanvas(it.c.id);
+}
+
+async function archiveFromPalette(c) {
+  await patchCanvas(c.id, { archived: true });
+  await fetchRegistry();
+  if (!sortedCanvases().some((x) => x.id === S.canvasId)) {
+    togglePalette(false);
+    openCanvas(null);
+    return;
+  }
+  togglePalette(false);
 }

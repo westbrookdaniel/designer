@@ -75,17 +75,35 @@ export async function redo() {
 // ---------- rendering ----------
 export function renderEditor() {
   const wasEditing = S.editingNoteId;
-  world.textContent = "";
+
+  // ---- boards: reuse frame elements so iframes never reload on layout edits ----
+  const existingFrames = new Map();
+  for (const f of [...world.querySelectorAll(".frame")]) existingFrames.set(f.dataset.id, f);
 
   for (const b of S.doc.boards) {
-    const frame = el("div", "frame");
-    frame.dataset.id = b.id;
-    frame.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
-    if (S.selectedId === b.id) frame.classList.add("selected");
+    let frame = existingFrames.get(b.id);
+    existingFrames.delete(b.id);
 
+    if (!frame) {
+      frame = el("div", "frame");
+      frame.dataset.id = b.id;
+      const iframe = el("iframe");
+      iframe.addEventListener("pointerdown", (e) => {
+        if (e.target.tagName === "IFRAME") select(frame.dataset.id);
+      });
+      frame.append(iframe);
+      world.append(frame);
+    }
+
+    // geometry + selection in place
+    frame.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+    frame.classList.toggle("selected", S.selectedId === b.id);
+
+    // label is cheap — rebuild so its drag closure binds to the CURRENT board object
+    frame.querySelectorAll(".frame-label").forEach((l) => l.remove());
     const label = el("div", "frame-label", b.name);
     label.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || S.currentTool === "pan") return;
+      if (e.button !== 0) return;
       pushUndo();
       select(b.id);
       const ox = b.x, oy = b.y;
@@ -96,17 +114,22 @@ export function renderEditor() {
         frame.style.top = b.y + "px";
       });
     });
-    frame.append(label);
+    frame.prepend(label);
 
-    const iframe = el("iframe");
-    iframe.src = `/boards/${encodeURIComponent(b.file)}?canvas=${S.canvasId}&v=${Date.now()}`;
-    frame.append(iframe);
-    frame.addEventListener("pointerdown", (e) => {
-      if (S.currentTool === "pan") return;
-      if (e.target.tagName === "IFRAME") select(b.id);
-    });
-    world.append(frame);
+    // only touch src when the file actually changed — this is what kills the flash
+    const iframe = frame.querySelector("iframe");
+    if (iframe.dataset.file !== b.file || iframe.dataset.canvas !== S.canvasId) {
+      iframe.dataset.file = b.file;
+      iframe.dataset.canvas = S.canvasId;
+      iframe.src = `/boards/${encodeURIComponent(b.file)}?canvas=${S.canvasId}&v=${Date.now()}`;
+    }
   }
+
+  // boards removed since last render
+  for (const f of existingFrames.values()) f.remove();
+
+  // ---- notes: rebuilt (cheap, no iframes); preserve in-flight edits ----
+  world.querySelectorAll(".note").forEach((n) => n.remove());
 
   for (const n of S.doc.notes) {
     const note = el("div", "note");
@@ -154,7 +177,7 @@ export function renderEditor() {
     }
 
     note.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || note.isContentEditable || S.currentTool === "pan") return;
+      if (e.button !== 0 || note.isContentEditable) return;
       pushUndo();
       select(n.id);
       const ox = n.x, oy = n.y;
@@ -266,7 +289,6 @@ viewport.addEventListener(
 $("#btn-zoom-in").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
 $("#btn-zoom-out").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));
 $("#btn-fit").addEventListener("click", fit);
-$("#btn-center").addEventListener("click", () => (findSelected() ? centerOn(S.selectedId) : fit()));
 $("#btn-undo").addEventListener("click", undo);
 $("#btn-redo").addEventListener("click", redo);
 
@@ -288,7 +310,7 @@ window.addEventListener("keyup", (e) => {
     viewport.style.cursor = "default";
   }
 });
-const panning = () => spaceDown || S.currentTool === "pan";
+const panning = () => spaceDown; // hold space to pan — no tool switching
 
 viewport.addEventListener("pointerdown", (e) => {
   const pannable = e.button === 1 || panning() || e.target === viewport || e.target === world;
@@ -341,13 +363,6 @@ $("#btn-add-note").addEventListener("click", () => {
   });
   save();
   renderEditor();
-});
-
-$("#btn-add-board").addEventListener("click", async () => {
-  const name = prompt("Board name:", "Untitled");
-  if (!name) return;
-  await api(`/api/board?canvas=${S.canvasId}`, jsonOpts("POST", { name }));
-  await loadDoc({ keepViewport: true });
 });
 
 // wheel events forwarded from board iframes

@@ -6,7 +6,7 @@ import { renderEditor, loadDoc } from "./editor.js";
 import { renderGrid } from "./home.js";
 import { renderArchive } from "./archive.js";
 import { togglePalette } from "./palette.js";
-import { closeCtxMenu } from "./ctxmenu.js";
+import { closeCtxMenu } from "./menu.js";
 
 const bar = $("#bar");
 const layersEl = $("#layers");
