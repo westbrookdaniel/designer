@@ -43,6 +43,10 @@ Legacy single-design projects (`layout.json` + `boards/` at root) are migrated a
 - **Archive**: restore, delete forever, empty archive. Archived designs are kept until deleted.
 - **⌘K**: command palette — search designs and run design actions. **⇧⌘A** opens the archive.
 
+## Skill
+
+`skills/designer/` holds the single-file variant of the tool, packaged as a Claude Code skill: a design is one self-contained HTML file (`template.html`) that is the canvas, the editor and the save format at once — no server, no CLI, no project directory. Install it by copying the folder to `~/.claude/skills/designer`.
+
 ## CLI
 
 ```sh

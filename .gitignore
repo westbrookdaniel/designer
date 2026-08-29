@@ -1,5 +1,5 @@
 node_modules/
-designer
+/designer
 
 # Runtime project data created when serving from the repository root.
 registry.json
